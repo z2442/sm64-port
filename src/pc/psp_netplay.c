@@ -119,8 +119,8 @@ static volatile int sEventSeen = -1;
 static uint8_t sMac[6];
 static int sHost;
 static uint32_t sSession;
-static SceNetAdhocctlScanInfo sScan[16];
-static SceNetAdhocctlScanInfo sTarget;
+static struct SceNetAdhocctlScanInfo sScan[16];
+static struct SceNetAdhocctlScanInfo sTarget;
 static int sHaveTarget;
 static int sScanPending;
 static uint32_t sWantSession; /* client: the room it joined from the list; a reconnection looks only for that one (0 = the first room found) */
@@ -134,7 +134,7 @@ enum { BR_SCAN, BR_JOIN, BR_NET, BR_ADV, BR_LEAVE, BR_GONE, BR_IDLE, BR_TOJOIN }
 static int sBrowse;              /* 1: browsing (no room joined to play) */
 static int sBrPhase, sBrIdx, sBrCount, sBrJoin = -1, sBrDisc;
 static uint32_t sTBr;
-static SceNetAdhocctlScanInfo sBrScan[PSP_NP_MAX_ROOMS];
+static struct SceNetAdhocctlScanInfo sBrScan[PSP_NP_MAX_ROOMS];
 static uint32_t sBrSession[PSP_NP_MAX_ROOMS];
 static PspNpRoom sRooms[PSP_NP_MAX_ROOMS]; /* shared with the game thread: copied with interrupts off */
 static volatile int sRoomCount;
@@ -502,7 +502,7 @@ static void np_start_join(void) {
 }
 
 /* The session id of one of our rooms from its scan result (group name "SM" + 6 hex digits, on a normal channel), 0 if it is not one. */
-static uint32_t np_room_session(const SceNetAdhocctlScanInfo *s) {
+static uint32_t np_room_session(const struct SceNetAdhocctlScanInfo *s) {
     uint32_t session = 0;
     int k;
     if (s->name[0] != 'S' || s->name[1] != 'M' || !(s->channel == 1 || s->channel == 6 || s->channel == 11)) {
@@ -528,7 +528,7 @@ static int np_pick_room(void) {
     }
     count = length / (int) sizeof(sScan[0]);
     for (i = 0; i < count; i++) {
-        const SceNetAdhocctlScanInfo *s = &sScan[i];
+        const struct SceNetAdhocctlScanInfo *s = &sScan[i];
         const uint32_t session = np_room_session(s);
         if (session != 0 && (sWantSession == 0 || session == sWantSession)) {
             memset(&sTarget, 0, sizeof(sTarget));
@@ -1188,7 +1188,7 @@ static void np_step(void) {
 
     /* --- both: wait until the radio network is up, then open the socket --- */
     if (sSocket < 0) {
-        SceNetAdhocctlParams params;
+        struct SceNetAdhocctlParams params;
         if (group != 1) {
             if (now - sTStart >= NP_NETWORK_TIMEOUT_US) {
                 np_fail("Radio connection timed out", 0);

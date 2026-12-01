@@ -16,7 +16,7 @@
 #include <pspkernel.h>
 #include <pspdebug.h>
 #include <pspdisplay.h>
-#include <pspimpose.h>
+#include <pspimpose_driver.h>
 #include <pspge.h>
 #include <pspgu.h>
 #include <pspctrl.h>

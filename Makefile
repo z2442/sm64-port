@@ -576,7 +576,9 @@ ifeq ($(ENABLE_OPENGL),1)
     GFX_LDFLAGS += -lGL -lSDL2
   endif
   ifeq ($(TARGET_PSP),1)
-    GFX_LDFLAGS += -L$(PSPSDK_PREFIX)/lib -lintrafont -lpspdebug -lpspgu -lpspvfpu -lpspctrl -lpspge -lpspdisplay -lpsphprm -lm -lpspsdk -lpsprtc -lpspaudio -lpsputility -lpspnet_inet $(if $(filter 1,$(PSP_NETPLAY)),-lpspnet_adhocctl -lpspnet_adhoc -lpspnet -lpspwlan) -lpsppower -lc -lpspuser -lpspvram
+    # Let psp-gcc link its libc/glue and default firmware libraries last. Linking
+    # those archives here splits their import stubs when libc pulls more in later.
+    GFX_LDFLAGS += -L$(PSPSDK_PREFIX)/lib -lintrafont -lpspvram -lpspdebug -lpspgu -lpspvfpu -lpspctrl -lpspge -lpspdisplay -lpsphprm -lpspaudio $(if $(filter 1,$(PSP_NETPLAY)),-lpspnet_adhocctl -lpspnet_adhoc -lpspnet -lpspwlan) -lpsppower
   endif
 endif
 ifeq ($(ENABLE_DX11),1)
@@ -984,10 +986,11 @@ $(BUILD_DIR)/$(TARGET).objdump: $(ELF)
 	$(OBJDUMP) -D $< > $@
 
 else
-$(EXE): $(O_FILES) $(MIO0_FILES:.mio0=.o) $(SOUND_OBJ_FILES) $(ULTRA_O_FILES) $(GODDARD_O_FILES)
+$(EXE): $(O_FILES) $(MIO0_FILES:.mio0=.o) $(SOUND_OBJ_FILES) $(ULTRA_O_FILES) $(GODDARD_O_FILES) Makefile
 	$(LD) -L $(BUILD_DIR) -o $@ $(O_FILES) $(SOUND_OBJ_FILES) $(ULTRA_O_FILES) $(GODDARD_O_FILES) $(LDFLAGS)
 ifeq ($(TARGET_PSP),1)
 	psp-fixup-imports $@
+	$(PYTHON) tools/psp/check_imports.py $@
 	@if [ "$(PROFILE_PSP)" != "1" ]; then \
 		psp-prxgen $@ $@.prx; \
 	fi
@@ -1083,8 +1086,9 @@ pbp: $(EXE)
 		pack-pbp $(BUILD_DIR)/mario64/EBOOT.PBP $(BUILD_DIR)/PARAM.SFO $(EBOOT_DIR)/ICON0.png NULL NULL $(EBOOT_DIR)/PIC0.png $(EBOOT_DIR)/SND0.at3 $(EXE) NULL; \
 	else \
 		psp-gcc -O2 -G0 -Wall -D_PSP_FW_VERSION=500 -I$(PSPSDK_PREFIX)/include -I$(PSP_PREFIX)/include -c psp/launcher/launcher.c -o $(BUILD_DIR)/launcher.o && \
-		psp-gcc -o $(BUILD_DIR)/launcher.elf $(BUILD_DIR)/launcher.o -L$(PSPSDK_PREFIX)/lib -L$(PSP_PREFIX)/lib -specs=$(PSPSDK_PREFIX)/lib/prxspecs -Wl,-q,-T$(PSPSDK_PREFIX)/lib/linkfile.prx $(PSPSDK_PREFIX)/lib/prxexports.o -lpspdebug -lpspdisplay -lpspge -lpsprtc -lc -lpspuser && \
+		psp-gcc -o $(BUILD_DIR)/launcher.elf $(BUILD_DIR)/launcher.o -L$(PSPSDK_PREFIX)/lib -L$(PSP_PREFIX)/lib -specs=$(PSPSDK_PREFIX)/lib/prxspecs -Wl,-q,-T$(PSPSDK_PREFIX)/lib/linkfile.prx $(PSPSDK_PREFIX)/lib/prxexports.o -lpspdebug -lpspdisplay -lpspge && \
 		psp-fixup-imports $(BUILD_DIR)/launcher.elf && \
+		$(PYTHON) tools/psp/check_imports.py $(BUILD_DIR)/launcher.elf && \
 		psp-prxgen $(BUILD_DIR)/launcher.elf $(BUILD_DIR)/launcher.prx && \
 		pack-pbp $(BUILD_DIR)/mario64/EBOOT.PBP $(BUILD_DIR)/PARAM.SFO $(EBOOT_DIR)/ICON0.png NULL NULL $(EBOOT_DIR)/PIC0.png $(EBOOT_DIR)/SND0.at3 $(BUILD_DIR)/launcher.prx NULL && \
 		cp $(EXE).prx $(BUILD_DIR)/mario64/SM64.PRX; \

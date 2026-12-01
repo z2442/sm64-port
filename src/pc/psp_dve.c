@@ -12,7 +12,6 @@
 #include <pspctrl.h>
 #include <pspge.h>
 #include <pspdisplay.h>
-#include <pspaudiorouting.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -23,6 +22,7 @@ int pspDveMgrCheckVideoOut(void);
 int pspDveMgrSetVideoOut(int output, int mode, int width, int height, int x, int y, int z);
 int pspDveMgrSetEdramSize(unsigned int size);
 int pspDveMgrGetModel(void);
+int pspDveMgrSetAudioRouting(int mode);
 
 /* The module (psp/dvemgr, built by the Makefile) lives INSIDE SM64.PRX: dvemgr/dvemgr_prx.inc defines sDveModule[]. */
 #include "dvemgr/dvemgr_prx.inc"
@@ -343,7 +343,7 @@ void psp_dve_audio_route(int want) {
     }
     want = (want != 0);
     if (want != sRouteSpk) {
-        (void) sceAudioRoutingSetMode(want ? 2 : 0);
+        (void) pspDveMgrSetAudioRouting(want ? 2 : 0);
         sRouteSpk = want;
     }
 }

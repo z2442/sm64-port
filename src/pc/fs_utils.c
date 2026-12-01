@@ -7,6 +7,7 @@
 #include <windows.h>
 #elif defined(TARGET_PSP)
 #include <pspiofilemgr.h>
+#include <unistd.h>
 #elif !defined(TARGET_PSP) && !defined(TARGET_WEB)
 #include <unistd.h>
 #endif
@@ -68,6 +69,8 @@ static int fs_is_absolute_path(const char *path) {
     return (path[0] == '\\' && path[1] == '\\')
         || ((path[0] != '\0' && path[1] == ':')
             && (path[2] == '\\' || path[2] == '/'));
+#elif defined(TARGET_PSP)
+    return path[0] == '/' || (strchr(path, ':') != NULL);
 #else
     return path[0] == '/';
 #endif
@@ -119,9 +122,25 @@ void fs_init(const char *argv0) {
     path[0] = '\0';
 
 #if defined(TARGET_PSP)
-    fs_copy_string(s_fs_base_path, sizeof(s_fs_base_path), "ms0:/PSP/SAVEDATA/SM64PORT");
-    fs_ensure_directory("ms0:/PSP");
-    fs_ensure_directory("ms0:/PSP/SAVEDATA");
+    {
+        const char *root = "ms0:";
+        const char *launch_path = argv0;
+        SceIoStat st;
+        if (launch_path == NULL || strchr(launch_path, ':') == NULL) {
+            launch_path = getcwd(path, sizeof(path));
+        }
+        if (launch_path != NULL && strncmp(launch_path, "ef0:", 4) == 0) {
+            root = "ef0:";
+        } else if ((launch_path == NULL || strncmp(launch_path, "ms0:", 4) != 0)
+                   && sceIoGetstat("ms0:/", &st) < 0 && sceIoGetstat("ef0:/", &st) >= 0) {
+            root = "ef0:";
+        }
+        snprintf(path, sizeof(path), "%s/PSP", root);
+        fs_ensure_directory(path);
+        snprintf(path, sizeof(path), "%s/PSP/SAVEDATA", root);
+        fs_ensure_directory(path);
+        snprintf(s_fs_base_path, sizeof(s_fs_base_path), "%s/PSP/SAVEDATA/SM64PORT", root);
+    }
     fs_ensure_directory(s_fs_base_path);
     return;
 #endif

@@ -16,6 +16,7 @@
 
 #include "installer_text.h"
 #include "smi_core.h"
+#include "../launch_path.h"
 
 PSP_MODULE_INFO("SM64INSTALL", 0, 1, 0);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
@@ -402,11 +403,9 @@ int main(int argc, char **argv) {
     pspDebugScreenInit();
     start_exit_callback();
     select_language();
-    if (argc < 1 || argv == NULL || argv[0] == NULL) {
+    if (sm64_resolve_eboot_path(arg0, sizeof(arg0), argc > 0 && argv != NULL ? argv[0] : NULL) < 0) {
         die(E_NO_PATH, -1);
     }
-    strncpy(arg0, argv[0], sizeof(arg0) - 1);
-    arg0[sizeof(arg0) - 1] = 0;
     strcpy(dir, arg0);
     slash = strrchr(dir, '/');
     if (slash == NULL) {
@@ -416,6 +415,9 @@ int main(int argc, char **argv) {
         die(E_BAD_PATH, -2);
     }
     *slash = 0;
+    if (strlen(dir) + sizeof("/SM64.template.prx") > sizeof(tpl)) {
+        die(E_BAD_PATH, -2);
+    }
     sprintf(prx, "%s/SM64.PRX", dir);
     sprintf(tpl, "%s/SM64.template.prx", dir);
     sprintf(man, "%s/manifest.bin", dir);

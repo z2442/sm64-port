@@ -31,13 +31,14 @@ CFLAGS := -O2 -G0 -Wall -DSMI_PSP_IO -D_PSP_FW_VERSION=500 -I$(SRC) -I$(PSPSDK_P
 
 all: $(OUT)/EBOOT.PBP
 
-$(OUT)/%.o: $(SRC)/%.c $(SRC)/smi_core.h $(SRC)/installer_text.h $(SRC)/text_ja.inc
+$(OUT)/%.o: $(SRC)/%.c $(SRC)/smi_core.h $(SRC)/installer_text.h $(SRC)/text_ja.inc $(TOP)/psp/launch_path.h $(SRC)/Makefile
 	@mkdir -p $(OUT)
 	psp-gcc $(CFLAGS) -c $< -o $@
 
 $(OUT)/installer.elf: $(OUT)/installer.o $(OUT)/smi_core.o
-	psp-gcc -o $@ $^ -L$(PSPSDK_PREFIX)/lib -L$(PSP_PREFIX)/lib -specs=$(PSPSDK_PREFIX)/lib/prxspecs -Wl,-q,-T$(PSPSDK_PREFIX)/lib/linkfile.prx $(PSPSDK_PREFIX)/lib/prxexports.o -lpspdebug -lpspdisplay -lpspge -lpsprtc -lpsputility -lpsppower -lpspctrl -lc -lpspuser
+	psp-gcc -o $@ $^ -L$(PSPSDK_PREFIX)/lib -L$(PSP_PREFIX)/lib -specs=$(PSPSDK_PREFIX)/lib/prxspecs -Wl,-q,-T$(PSPSDK_PREFIX)/lib/linkfile.prx $(PSPSDK_PREFIX)/lib/prxexports.o -lpspdebug -lpspdisplay -lpspge -lpsppower -lpspctrl
 	psp-fixup-imports $@
+	python3 $(TOP)/tools/psp/check_imports.py $@
 
 $(OUT)/installer.prx: $(OUT)/installer.elf
 	psp-prxgen $< $@

@@ -11,6 +11,7 @@
 #include <pspsdk.h>
 #include <pspkernel.h>
 #include <pspsysevent.h>
+#include <pspaudiorouting.h>
 
 #include <stdio.h>
 #include <string.h>
@@ -37,6 +38,16 @@ int pspDveMgrGetModel(void) {
 
     pspSdkSetK1(k1);
     return model;
+}
+
+/* Keep the kernel-only audio driver behind the optional TV module. A user
+ * game must not require sceAudioRouting_driver just to load on the console. */
+int pspDveMgrSetAudioRouting(int mode) {
+    int k1 = pspSdkSetK1(0);
+    int res = sceAudioRoutingSetMode(mode);
+
+    pspSdkSetK1(k1);
+    return res;
 }
 
 /* Video cable: 0 = none, 1 = composite, 2 = component */

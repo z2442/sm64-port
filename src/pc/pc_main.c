@@ -373,6 +373,7 @@ static void on_fullscreen_changed(bool is_now_fullscreen) {
 }
 
 void main_func(const char *argv0) {
+    fs_init(argv0);
 #if defined(TARGET_PSP)
     /* A PSP thread starts with the FPU exceptions for invalid operations, division by zero and overflow ON (FCSR 0x00000E00): a float that goes
      * NaN or infinite stops the game right there on a real PSP, while PPSSPP (which never raises them) just carries on with the NaN / infinity.
@@ -397,7 +398,6 @@ void main_func(const char *argv0) {
     main_pool_init(pool, pool + sizeof(pool) / sizeof(pool[0]));
     gEffectsMemoryPool = mem_pool_init(0x4000, MEMORY_POOL_LEFT);
 
-    fs_init(argv0);
     configfile_load(CONFIG_FILE);
     atexit(save_config);
 #ifdef TARGET_PSP

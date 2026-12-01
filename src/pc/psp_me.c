@@ -2,6 +2,7 @@
 
 #include "psp_me.h"
 #include "psp_powerlog.h"
+#include "fs_utils.h"
 
 #include <me-core-mapper/me-core.h>
 #include <me-core-mapper/kernel/kcall.h>
@@ -266,10 +267,9 @@ int psp_me_boot(void) {
     sPspMeBootTries = 1;
     sPspMeBootResult = meLibDefaultInit();
     if (sPspMeBootResult == -3) {
-        sceIoMkdir("ms0:/PSP", 0777);
-        sceIoMkdir("ms0:/PSP/SAVEDATA", 0777);
-        sceIoMkdir("ms0:/PSP/SAVEDATA/SM64PORT", 0777);
-        if (sceIoChdir("ms0:/PSP/SAVEDATA/SM64PORT") >= 0) {
+        char path[FS_MAX_PATH];
+        fs_resolve_path(path, sizeof(path), ".");
+        if (sceIoChdir(path) >= 0) {
             sPspMeBootTries |= 2;
             sPspMeBootResult = meLibDefaultInit();
         }
