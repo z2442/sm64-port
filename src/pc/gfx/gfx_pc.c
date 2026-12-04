@@ -4389,6 +4389,7 @@ unsigned int total_t0, total_t1;
 int gPspProf[5];
 extern int psp_opt_fps_cap(void);
 extern int gPspOptFpsCap, gPspOptKeepSpeed, gPspClockWant, gPspOptCullObj;
+extern int psp_opt_keep_speed(void);
 extern float gPspObjDistScale, gPspFarScale; /* game/psp_options.c */
 extern int psp_objects_free(void);              /* game/spawn_object.c */
 extern int gPspFreeMin;                         /* game/spawn_object.c */
@@ -4990,11 +4991,12 @@ void gfx_psp_update_mode(void) {
     /* the extremes are rounded so as not to stay at 59 / 31 fps because of the average's tail */
     {
         unsigned int p = (unsigned int) sFitRate;
-        if (gPspOptKeepSpeed && p < 940U) {
+        const int keepSpeed = psp_opt_keep_speed();
+        if (keepSpeed && p < 940U) {
             /* A 2-frame tick that does not fit delays the game, and in between values the heavy ticks are not the ones that get the 2nd frame: asking for a
              * little less than the measured fraction leaves room, so the speed of the game stays (the image goes a bit under the possible fps). */
             p = p * (1000U + p) / 2000U;
-        } else if (gPspOptKeepSpeed) {
+        } else if (keepSpeed) {
             p = 1000U;
         }
         {
@@ -5002,7 +5004,7 @@ void gfx_psp_update_mode(void) {
              * 60 -> all). "Keep FPS": always that fraction (if it does not fit, the game runs slower); "Keep Speed": at most that fraction and only
              * the ticks that fit (like the dynamic mode from before). */
             const unsigned int cap = (unsigned int) ((psp_opt_fps_cap() - 30) * 1000 / 30);
-            if (!gPspOptKeepSpeed || p > cap) p = cap;
+            if (!keepSpeed || p > cap) p = cap;
         }
         if (p >= 960U) p = 1000U;
         else if (p <= 40U) p = 0U;

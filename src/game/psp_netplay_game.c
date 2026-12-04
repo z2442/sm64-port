@@ -3804,6 +3804,12 @@ static const struct {
     { bhvRrCruiserWing, 0, { NPF(oRRCruiserWingUnkF4), NPF(oRRCruiserWingUnkF8) } },
     { bhvRrRotatingBridgePlatform, 2, { NPF(oFlameThowerUnk110), NPF(oAngleVelYaw) } },
     { bhvBitfsTiltingInvertedPyramid, 2, { NPF(oTiltingPyramidNormalX), NPF(oTiltingPyramidNormalY), NPF(oTiltingPyramidNormalZ) } },
+    /* patch 397. The switch of the hidden boxes: its press is announced (sTrgBhv), but a player that comes into the area while it is down (the boxes
+     * are out for a few seconds) did not see them, the switch was up on that console. Its action, timer and how far down it is go with the stream
+     * (sm64coopdx syncs it); the boxes look at the switch's action by themselves. The player standing on it is the nearest one, so that console drives it.
+     * Fwoosh, the cloud of Tall, Tall Mountain (default list): where it goes and when it blows (the fields sm64coopdx syncs). */
+    { bhvFloorSwitchHiddenObjects, 2, { NPF(header.gfx.scale[1]) } },
+    { bhvCloud, 2, { NPF(header.gfx.scale[0]), NPF(oCloudCenterX), NPF(oCloudCenterY), NPF(oCloudBlowing), NPF(oCloudGrowSpeed), NPF(oCloudFwooshMovementRadius) } },
 };
 #define NP_P_KINDS ((int) (sizeof(sPlatKind) / sizeof(sPlatKind[0])))
 
@@ -3896,6 +3902,7 @@ static int np_p_default_list_level(void) {
         case LEVEL_JRB: case LEVEL_SL: case LEVEL_DDD:
         case LEVEL_BBH: case LEVEL_HMC: case LEVEL_LLL: case LEVEL_RR: case LEVEL_BITDW: case LEVEL_BITFS: case LEVEL_BITS: /* (flamethrowers) */
         case LEVEL_BOB: /* (the water bomb cannon) */
+        case LEVEL_TTM: /* (Fwoosh) */
             return 1;
     }
     return 0;
@@ -3916,7 +3923,7 @@ static void np_p_scan(void) {
         struct ObjectNode *head;
         struct Object *obj;
         /* (the default list is only looked through where something of it is kept: the puzzle chests, the snowman, the snow mounds, the jet stream
-         * rings, the flamethrowers; the pole-like list only in Whomp's Fortress, for the Hoot) */
+         * rings, the flamethrowers, Fwoosh; the pole-like list only in Whomp's Fortress, for the Hoot) */
         if ((l == 2 && !np_p_default_list_level()) || (l == 3 && gCurrLevelNum != LEVEL_WF)) {
             continue;
         }

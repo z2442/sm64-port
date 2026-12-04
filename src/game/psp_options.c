@@ -688,6 +688,11 @@ static const char *psp_opt_value_text(int row) {
 /* Multiplayer rows: Host / Join only when nothing is running (or after an error); Leave only when something is. */
 /* The fps limit in force: while a multiplayer link is up the game is held at 30 fps (at 60 fps the PSP can't keep up with the game plus the WLAN link).
  * The chosen FPS Limit is kept and comes back when the link ends. */
+/* The pacing in force: online it is always "Keep Speed". With "Keep FPS", a scene that does not fit at 60 makes the game run slower
+ * than real time; online that console then sends fewer ticks per second, the other player looks slowed down and the delay grows. */
+int psp_opt_keep_speed(void) {
+    return gPspOptKeepSpeed || psp_netplay_state() == PSP_NP_CONNECTED;
+}
 int psp_opt_fps_cap(void) {
     if (psp_netplay_state() != PSP_NP_CONNECTED) {
         return gPspOptFpsCap;

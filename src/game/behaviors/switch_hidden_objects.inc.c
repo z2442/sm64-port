@@ -31,6 +31,21 @@ void breakable_box_init(void) {
     }
 }
 
+#if defined(TARGET_PSP) && PSP_NETPLAY && PSP_NETPLAY_WORLD
+/* Netplay: a player that comes into the area while the switch is already down gets the switch's state from the
+ * stream, but the boxes would start their 360-frame wait only then and stay out after the switch is up again on
+ * the other console. Catch the box's timer up to the switch's. Offline the box turns on one frame after the switch,
+ * so the gap is never this big and nothing changes. */
+static void hidden_object_follow_switch_timer(void) {
+    struct Object *sw = o->oHiddenObjectUnkF4;
+    if (sw != NULL && sw->oAction == 2 && sw->oTimer > o->oTimer + 8) {
+        o->oTimer = sw->oTimer;
+    }
+}
+#else
+#define hidden_object_follow_switch_timer() ((void) 0)
+#endif
+
 void hidden_breakable_box_actions(void) {
     struct Object *sp1C;
     obj_set_hitbox(o, &sBreakableBoxHitbox);
@@ -50,6 +65,7 @@ void hidden_breakable_box_actions(void) {
             }
     } else if (o->oAction == 1) {
         cur_obj_become_tangible();
+        hidden_object_follow_switch_timer();
         if (cur_obj_wait_then_blink(360, 20))
             o->oAction = 0;
         if (cur_obj_was_attacked_or_ground_pounded()) {
@@ -85,6 +101,7 @@ void hidden_unbreakable_box_actions(void) {
             }
     } else {
         cur_obj_become_tangible();
+        hidden_object_follow_switch_timer();
         if (cur_obj_wait_then_blink(360, 20))
             o->oAction = 0;
         load_object_collision_model();

@@ -447,13 +447,17 @@ static int np_open(void) {
     np_status(PSP_NP_STARTING, "Loading network modules...");
     if ((r = np_load_module(PSP_NET_MODULE_COMMON, &sModCommon)) < 0) { np_fail("Net module", r); return 0; }
     if ((r = np_load_module(PSP_NET_MODULE_ADHOC, &sModAdhoc)) < 0) { np_fail("Ad-hoc module", r); return 0; }
-    if ((r = sceNetInit(0x20000, 0x20, 0x1000, 0x20, 0x1000)) < 0) { np_fail("Net init", r); return 0; }
+    /* The firmware's own network threads (callout, interrupt and ad hoc control) get these priorities. At 0x20 (the game thread's)
+     * and 0x30 they could not preempt the game: they only ran while it waited for the vblank or the GE, which at 60 fps is almost
+     * never, so packets sat in the driver and the ping went up (PPSSPP does not run these threads, so there it looked fine).
+     * They sleep almost all the time, so above the game they cost nothing. Same level as our own netplay thread. */
+    if ((r = sceNetInit(0x20000, NP_THREAD_PRIO, 0x1000, NP_THREAD_PRIO, 0x1000)) < 0) { np_fail("Net init", r); return 0; }
     sNet = 1;
     if ((r = sceNetAdhocInit()) < 0) { np_fail("Ad-hoc init", r); return 0; }
     sAdhoc = 1;
     memset(&product, 0, sizeof(product));
     memcpy(product.product, "SM64PSP01", 9);
-    if ((r = sceNetAdhocctlInit(0x2000, 0x30, &product)) < 0) { np_fail("Control init", r); return 0; }
+    if ((r = sceNetAdhocctlInit(0x2000, NP_THREAD_PRIO, &product)) < 0) { np_fail("Control init", r); return 0; }
     sCtl = 1;
     if ((r = sceNetAdhocctlAddHandler(np_control_event, NULL)) < 0) { np_fail("Control handler", r); return 0; }
     sHandler = r;
