@@ -5,7 +5,8 @@
 #                                       (necesita baserom.<version>.z64 junto al Makefile)
 #   .\build_psp.ps1 -Opt O2          -> -O2 sin alinear funciones. Resultado: build_O2\us_psp\mario64\ (EBOOT.PBP + SM64.PRX)
 #   .\build_psp.ps1 -Clean           -> borra antes la compilacion de esa version y configuracion (las otras versiones no se tocan)
-#   .\build_psp.ps1 -Rebuild      -> vuelve a construir la imagen de Docker (si cambias Dockerfile.psp)
+#   .\build_psp.ps1 -Rebuild      -> vuelve a construir la imagen de Docker (si cambias Dockerfile.psp, o para actualizar el compilador:
+#                                       descarga el pspdev/pspdev:latest mas nuevo)
 #   .\build_psp.ps1 -Version eu -Release -> ademas del build normal, prepara el release SIN datos de la ROM (instalador en la PSP):
 #                                       dist\psp_release\eu\PSP\GAME\SM64_EU\ (copia la carpeta PSP al Memory Stick). Solo con -Opt O3.
 #                                       Con -Fast se salta la comprobacion lenta de que no queda nada de la ROM en la plantilla.
@@ -27,7 +28,7 @@ Set-Location $PSScriptRoot
 docker image inspect $img *> $null
 if ($Rebuild -or $LASTEXITCODE -ne 0) {
     Write-Host "Construyendo la imagen $img ..."
-    Get-Content Dockerfile.psp | docker build -t $img -
+    Get-Content Dockerfile.psp | docker build --pull -t $img -
     if ($LASTEXITCODE -ne 0) { Write-Host "Fallo al construir la imagen"; exit 1 }
 }
 

@@ -13,7 +13,7 @@ and the PSP port by [z2442](https://github.com/z2442/sm64-port).
 - An **in-game Options menu** (open it from the pause screen) with three pages: **Graphics**, **Audio** (music volume, effects volume and sound mode) and **Controls** (remap every button).
 - All settings live in **one readable text file**, `sm64config.txt`, that you can also edit by hand.
 - Progress is saved on the Memory Stick like a normal PSP game.
-- **Four versions from the same code**: US, JP, EU (English, French and German, with the PAL layout adapted to the PSP's 16:9 screen) and Shindou (experimental). See [Supported versions](#supported-versions).
+- **Four versions from the same code**: US, JP, EU (English, French and German, with the PAL layout adapted to the PSP's 16:9 screen) and Shindou. See [Supported versions](#supported-versions).
 - **WLAN multiplayer for 2 players** (PSP ad hoc, no router or internet), in the style of sm64coopdx, with Mario, Luigi, Blue Toad, Yellow Toad, Waluigi and Wario. See [Multiplayer (WLAN)](#multiplayer-wlan).
 - **Play as Luigi on your own**: hold **L + R** while you choose a save file (as in New Super Mario Bros. DS). Back at the title screen it is Mario again.
 
@@ -48,7 +48,7 @@ and the PSP port by [z2442](https://github.com/z2442/sm64-port).
 The only thing you install on the PC is Docker Desktop. Everything else (compiler, Python, libraries) lives inside a Docker container
 that the build script creates for you.
 
-**PSP-1000 (24 MB of RAM):** the game is meant to fit in a PSP-1000's memory, and it boots and runs in PPSSPP set to a 24 MB model (also a two-player multiplayer game with two consoles set that way). It has **not been tested on a real PSP-1000** yet, so treat it as experimental there. TV output is not available on a PSP-1000.
+**PSP-1000 (24 MB of RAM):** the game uses only the normal 24 MB of memory on every model, so a PSP-1000 runs it with the same memory as a PSP-2000 / 3000. It boots and runs in PPSSPP set to a PSP-1000 (also a two-player multiplayer game), but it has **not been tested on a real PSP-1000** yet. TV output is not available on a PSP-1000.
 
 ### Supported versions
 
@@ -57,7 +57,7 @@ that the build script creates for you.
 | **US** (USA) | `baserom.us.z64` | `9bef1128717f958171a4afac3ed78ee2bb4e86ce` | Main version, the most tested. |
 | **JP** (Japan) | `baserom.jp.z64` | `8a20a5c83d6ceb0f0506cfc9fa20d8f438cafe51` | Builds; less tested. |
 | **EU** (Europe) | `baserom.eu.z64` | `4ac5721683d0e0b6bbb561b58a71740845dceea9` | English, French and German. Tested on PSP and PPSSPP. |
-| **SH** (Shindou, Japan 1997) | `baserom.sh.z64` | `3f319ae697533a255a1003d09202379d78d5a2e0` | **Experimental.** Everything comes from the SH ROM, sound included, played by the Shindou sound engine. |
+| **SH** (Shindou, Japan 1997) | `baserom.sh.z64` | `3f319ae697533a255a1003d09202379d78d5a2e0` | Everything comes from the SH ROM, sound included, played by the Shindou sound engine. |
 
 Each build is its own game: the version you build is the version you get. Rename your ROM exactly as shown (all lowercase).
 
@@ -111,7 +111,7 @@ The easiest way, with no extra programs:
 2. Extract the ZIP into a **short folder without spaces or accents**, for example `C:\sm64-psp`.
    Avoid very long paths and avoid folders synced by OneDrive.
 
-*(If you already use Git, `git clone https://github.com/Edwintendo/sm64-port-psp.git` works too.)*
+*(If you already use Git, `git clone https://github.com/z2442/sm64-port.git` works too.)*
 
 ### Step 4 — Put the ROM in the project folder
 
@@ -187,6 +187,7 @@ The game is the pair of files **`EBOOT.PBP`** and **`SM64.PRX`** inside **`build
 
 > Your PSP needs **custom firmware** (ARK-4, PRO, ME, …) to run homebrew. This port was developed and tested on a PSP with **ARK-4 at 333 MHz**.
 > On a **PSP Go**, copy the folder to the internal storage's `PSP\GAME` folder instead.
+> **PSP Go "Pause Game" (experimental):** the game uses only the normal 24 MB of memory (like on a PSP-1000), so the extra memory where the Go keeps a paused game stays free and the Go's *Pause Game* (PS button) can be used. This has not been tested on a real PSP Go yet.
 
 ### Without a PC: install from a release
 
@@ -217,7 +218,7 @@ How it works, and its limits:
 - **HOME button with TV output on**: while a TV mode is active the HOME button does nothing. The firmware's exit dialog is drawn garbled on the TV and leaving the game with the TV signal still on makes the PSP fail, so HOME is disabled on purpose; pressing it plays Lakitu's "camera can't move" buzz and shows *Turn TV Output Off to exit* at the bottom of the screen for a few seconds. To leave the game, first set *TV Output* to *Off* in the options menu; with the PSP screen HOME is the normal firmware one again. This relies on `sceImposeSetHomePopup`; I could not test it on real hardware with ARK, so if the old dialog still appears with the TV on, please report it.
 - The game is still drawn at 480×272 and the result is scaled to the TV with a bilinear filter, (the widescreen view in *16:9*, or the 4:3 view, 362×272, in *4:3*). It is not a native 480p render. **240p** uses the same video signal as 480i (the one that has been seen working on a real TV), but both fields carry the same 240 lines, so you get a stable 240-line picture without interlacing (asking the DVE for a raw 320×240 mode did not engage the TV on a real PSP-3000: the picture stayed on the PSP screen). **480i** is 720×480 interlaced (two fields of 240 lines, as in the OoT port) and is the TV-friendly high resolution; unlike the old single-buffer path it is no longer forced down to 30 fps; the game does not know which field your TV shows first, so if the picture looks very slightly shifted up/down compared with 480p that is why.
 - To be able to switch without restarting, on a PSP-2000 / 3000 the game loads the helper and switches the video memory to 4 MB **every time it starts** (as the OoT port does), even if TV Output is *Off*. With TV Output *Off* the game is drawn the same way as before. In **480i** and **480p** there is room for only one output buffer, so there can be a tear line when the picture changes. 240p uses three buffers and does not have this problem.
-- **This is experimental.** It has been tested on a real PSP-3000 with a component cable; **480p has not been tested** (the TV used does not support it) and neither has composite/AV output. If you try it, please report what you see.
+- **This is experimental.** It has been tested on a real PSP-3000 with a component cable and with a composite/AV cable; **480p has not been tested** (the TV used does not support it). If you try it, please report what you see.
 - Safety net: if TV was turned on and the game did not get to about 5 seconds of play with it, the next launch goes back to the PSP's screen and sets TV Output to *Off* by itself.
 
 ### In PPSSPP (PC / Android)
@@ -438,9 +439,10 @@ Pull requests are welcome. For major changes, please open an issue first to disc
 **The PSP port**
 
 - **Hayden Kowalchuk (HaydenKow)** — the original PSP port (2020): per the Git history, the first PSP graphics backend (sceGu), controls, texture manager and PSP build system that everything else here grew from.
-- **z2442** — continued the PSP port (VFPU vertex transform and clipping, audio on the Media Engine) and owns the repository this project is based on.
+- **z2442** — continued the PSP port (VFPU vertex transform and clipping, audio on the Media Engine) and owns this repository.
 - **demmis98** — PSP optimizations and fixes in z2442's repository (VFPU work, Boos, Bob-omb explosions, cannons, screen transitions).
-- **z2442's Ocarina of Time port (oot-PSP) and Daedalus** — the TV-output helper module (`psp/dvemgr`) is adapted from the one in the OoT port, which in turn follows the video-out method used by the Daedalus N64 emulator for the PSP.
+- **Edwintendo** — multiplayer (ad hoc and WLAN), the JP, EU and Shindou versions, the ROM installer, TV output, 60 fps and many fixes, made with the help of Claude (Anthropic).
+- **z2442's Ocarina of Time port (oot-PSP) and Daedalus** — the TV-output helper module (`psp/dvemgr`) is adapted from the one in the OoT port, which in turn follows the video-out method used by the Daedalus N64 emulator for the PSP. The OoT port's Media Engine renderer is also where the idea of keeping the ME's data on cache lines of its own (`tools/psp/me_linkfile.py`) and of clearing the ME's cache when it starts (`src/pc/psp_me_entry.s`) come from.
 - **ghurone / Sonic-R-PSP** — the ideas of the cached vertex arena and of letting the GE do the lateral clipping, and the compiler-flag hint, come from their Sonic R port for the PSP.
 - **beckerd ([psp_mk64_portable](https://github.com/beckerd/psp_mk64_portable)) and JustKidding23 ([Ocarina-of-Time-PSP](https://github.com/JustKidding23/Ocarina-of-Time-PSP), based on [z2442/oot-PSP](https://github.com/z2442/oot-PSP))** — the idea of shipping no game data and building it on the PSP, from the player's own ROM, the first time the game is launched comes from these two PSP ports (Mario Kart 64 and Ocarina of Time). The installer in this repository (`psp/installer/`) is a separate implementation: it rebuilds `SM64.PRX` from a template and a manifest instead.
 - **sm64coopdx / sm64ex-coop** — reference for the multiplayer feature's design (synchronization, menus, notices, room settings), and source of the character assets adapted for this port (Luigi, Toad, Waluigi and Wario): models and textures, HUD heads, sound banks and voice samples. The voice lines are credited there to Andrat (Luigi, also used for Waluigi), Dark the Eagle (Wario) and Ninten_King_64 (Toad). sm64coopdx builds on sm64ex-coop (djoslin0 and contributors) and DynOS (PeachyPeach). These assets belong to their respective authors and are not covered by this project's license; they are included because the multiplayer needs them. sm64coopdx publishes no license for them: if you are one of their authors and want them removed or credited differently, open an issue.

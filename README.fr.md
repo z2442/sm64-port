@@ -16,7 +16,7 @@ et sur le portage PSP de [z2442](https://github.com/z2442/sm64-port).
 - Un **menu d'options dans le jeu** (ouvrez-le depuis l'écran de pause) avec trois pages : **Graphismes**, **Audio** (volume de la musique, des effets et mode sonore) et **Commandes** (reconfiguration de chaque bouton).
 - Tous les réglages sont dans **un seul fichier texte lisible**, `sm64config.txt`, que vous pouvez aussi modifier à la main.
 - La progression est sauvegardée sur le Memory Stick comme un jeu PSP normal.
-- **Quatre versions à partir du même code** : US, JP, EU (anglais, français et allemand, avec la mise en page PAL adaptée à l'écran 16:9 de la PSP) et Shindou (expérimentale). Voir [Versions prises en charge](#versions-prises-en-charge).
+- **Quatre versions à partir du même code** : US, JP, EU (anglais, français et allemand, avec la mise en page PAL adaptée à l'écran 16:9 de la PSP) et Shindou. Voir [Versions prises en charge](#versions-prises-en-charge).
 - **Multijoueur WLAN à 2 joueurs** (ad hoc de la PSP, sans routeur ni internet), dans le style de sm64coopdx, avec Mario, Luigi, Toad bleu, Toad jaune, Waluigi et Wario. Voir [Multijoueur (WLAN)](#multijoueur-wlan).
 - **Jouer avec Luigi en solo** : maintenez **L + R** en choisissant la sauvegarde (comme dans New Super Mario Bros. DS). De retour à l'écran titre, c'est de nouveau Mario.
 
@@ -50,7 +50,7 @@ et sur le portage PSP de [z2442](https://github.com/z2442/sm64-port).
 
 La seule chose à installer sur le PC est Docker Desktop. Tout le reste (compilateur, Python, bibliothèques) se trouve dans un conteneur Docker créé par le script de compilation.
 
-**PSP-1000 (24 Mo de RAM) :** le jeu est conçu pour tenir dans la mémoire d'une PSP-1000 ; il démarre et fonctionne dans PPSSPP configuré en modèle 24 Mo (y compris une partie multijoueur à deux avec deux consoles configurées ainsi). Il **n'a pas encore été testé sur une vraie PSP-1000** : considérez-le comme expérimental sur ce modèle. La sortie TV n'est pas disponible sur PSP-1000.
+**PSP-1000 (24 Mo de RAM) :** le jeu n'utilise que les 24 Mo de mémoire normaux sur tous les modèles, donc une PSP-1000 le fait tourner avec la même mémoire qu'une PSP-2000 / 3000. Il démarre et fonctionne dans PPSSPP configuré en PSP-1000 (y compris une partie multijoueur à deux), mais il **n'a pas encore été testé sur une vraie PSP-1000**. La sortie TV n'est pas disponible sur PSP-1000.
 
 ### Versions prises en charge
 
@@ -59,7 +59,7 @@ La seule chose à installer sur le PC est Docker Desktop. Tout le reste (compila
 | **US** (États-Unis) | `baserom.us.z64` | `9bef1128717f958171a4afac3ed78ee2bb4e86ce` | Version principale, la plus testée. |
 | **JP** (Japon) | `baserom.jp.z64` | `8a20a5c83d6ceb0f0506cfc9fa20d8f438cafe51` | Compile ; moins testée. |
 | **EU** (Europe) | `baserom.eu.z64` | `4ac5721683d0e0b6bbb561b58a71740845dceea9` | Anglais, français et allemand. Testée sur PSP et PPSSPP. |
-| **SH** (Shindou, Japon 1997) | `baserom.sh.z64` | `3f319ae697533a255a1003d09202379d78d5a2e0` | **Expérimentale.** Tout vient de la ROM SH, son compris, joué par le moteur sonore Shindou. |
+| **SH** (Shindou, Japon 1997) | `baserom.sh.z64` | `3f319ae697533a255a1003d09202379d78d5a2e0` | Tout vient de la ROM SH, son compris, joué par le moteur sonore Shindou. |
 
 Chaque compilation est un jeu à part : la version que vous compilez est celle que vous obtenez. Renommez votre ROM exactement comme indiqué (tout en minuscules).
 
@@ -113,7 +113,7 @@ Le plus simple, sans programme supplémentaire :
 2. Extrayez le ZIP dans un **dossier au chemin court, sans espaces ni accents**, par exemple `C:\sm64-psp`.
    Évitez les chemins très longs et les dossiers synchronisés par OneDrive.
 
-*(Si vous utilisez déjà Git, `git clone https://github.com/Edwintendo/sm64-port-psp.git` fonctionne aussi.)*
+*(Si vous utilisez déjà Git, `git clone https://github.com/z2442/sm64-port.git` fonctionne aussi.)*
 
 ### Étape 4 — Placez la ROM dans le dossier du projet
 
@@ -189,6 +189,7 @@ Le jeu est la paire de fichiers **`EBOOT.PBP`** et **`SM64.PRX`** dans **`build\
 
 > Votre PSP a besoin d'un **firmware personnalisé** (ARK-4, PRO, ME, …) pour lancer des homebrews. Ce portage a été développé et testé sur une PSP avec **ARK-4 à 333 MHz**.
 > Sur une **PSP Go**, copiez plutôt le dossier dans le dossier `PSP\GAME` du stockage interne.
+> **« Mettre le jeu en pause » de la PSP Go (expérimental) :** le jeu n'utilise que les 24 Mo de mémoire normaux (comme sur une PSP-1000), donc la mémoire supplémentaire où la Go garde un jeu en pause reste libre et la fonction *Mettre le jeu en pause* de la Go (touche PS) peut être utilisée. Pas encore testé sur une vraie PSP Go.
 
 ### Sans PC : installer depuis une release
 
@@ -202,7 +203,7 @@ L'installateur affiche ses messages dans la langue de votre PSP (anglais, franç
 
 ### Facultatif : sortie TV (expérimentale)
 
-Le jeu peut envoyer son image vers un téléviseur via le câble vidéo de la PSP. Cela ne fonctionne que sur **PSP-2000 / 3000** (elle est désactivée sur PSP-1000 et PSP Street (E1000), qui n'ont pas de sortie TV, ainsi que sur **PSP Go** : la Go a bien sa propre sortie TV, mais elle n'a pas pu y être testée, donc elle reste désactivée pour l'instant) et utilise un petit module auxiliaire déjà **inclus dans `SM64.PRX`** (rien d'autre à copier). Ouvrez **Options → Graphismes → Réglages TV** (la page ne s'ouvre que lorsqu'un câble vidéo est branché) et réglez **TV Output** sur **240p**, **480i** ou **480p** (**480p** exige un câble *composante* ; **240p** et **480i** fonctionnent aussi avec un câble composite/AV). Cette fonction est **expérimentale** : elle a été testée sur une vraie PSP-3000 avec un câble composante ; **le 480p n'a pas été testé** (le téléviseur utilisé ne le gère pas), pas plus que la sortie composite/AV. Si l'écran reste noir, relancez simplement le jeu : si la TV n'a pas tenu environ 5 secondes, il remet TV Output sur *Off* tout seul. Tous les détails (cadrage, overscan, décalage vertical, limites, son avec le câble, bouton HOME) sont dans le [README en anglais](README.md#optional-tv-output-experimental).
+Le jeu peut envoyer son image vers un téléviseur via le câble vidéo de la PSP. Cela ne fonctionne que sur **PSP-2000 / 3000** (elle est désactivée sur PSP-1000 et PSP Street (E1000), qui n'ont pas de sortie TV, ainsi que sur **PSP Go** : la Go a bien sa propre sortie TV, mais elle n'a pas pu y être testée, donc elle reste désactivée pour l'instant) et utilise un petit module auxiliaire déjà **inclus dans `SM64.PRX`** (rien d'autre à copier). Ouvrez **Options → Graphismes → Réglages TV** (la page ne s'ouvre que lorsqu'un câble vidéo est branché) et réglez **TV Output** sur **240p**, **480i** ou **480p** (**480p** exige un câble *composante* ; **240p** et **480i** fonctionnent aussi avec un câble composite/AV). Cette fonction est **expérimentale** : elle a été testée sur une vraie PSP-3000 avec un câble composante et avec un câble composite/AV ; **le 480p n'a pas été testé** (le téléviseur utilisé ne le gère pas). Si l'écran reste noir, relancez simplement le jeu : si la TV n'a pas tenu environ 5 secondes, il remet TV Output sur *Off* tout seul. Tous les détails (cadrage, overscan, décalage vertical, limites, son avec le câble, bouton HOME) sont dans le [README en anglais](README.md#optional-tv-output-experimental).
 
 ### Dans PPSSPP (PC / Android)
 
@@ -373,9 +374,10 @@ Les pull requests sont les bienvenues. Pour les changements importants, ouvrez d
 **Le portage PSP**
 
 - **Hayden Kowalchuk (HaydenKow)** — le portage PSP d'origine (2020) : d'après l'historique Git, le premier backend graphique PSP (sceGu), les commandes, le gestionnaire de textures et le système de compilation PSP dont tout le reste découle.
-- **z2442** — a poursuivi le portage PSP (transformation et découpage des sommets avec la VFPU, audio sur le Media Engine) et possède le dépôt sur lequel ce projet est basé.
+- **z2442** — a poursuivi le portage PSP (transformation et découpage des sommets avec la VFPU, audio sur le Media Engine) et possède ce dépôt.
 - **demmis98** — optimisations et corrections PSP dans le dépôt de z2442.
-- **Le portage d'Ocarina of Time de z2442 (oot-PSP) et Daedalus** — le module auxiliaire de sortie TV (`psp/dvemgr`) est adapté de celui du portage OoT, qui suit lui-même la méthode de sortie vidéo de l'émulateur N64 Daedalus pour PSP.
+- **Edwintendo** — le multijoueur (ad hoc et WLAN), les versions JP, EU et Shindou, l'installateur depuis la ROM, la sortie TV, le 60 fps et de nombreuses corrections, réalisés avec l'aide de Claude (Anthropic).
+- **Le portage d'Ocarina of Time de z2442 (oot-PSP) et Daedalus** — le module auxiliaire de sortie TV (`psp/dvemgr`) est adapté de celui du portage OoT, qui suit lui-même la méthode de sortie vidéo de l'émulateur N64 Daedalus pour PSP. Le moteur de rendu sur le Media Engine de ce portage OoT est aussi à l'origine de l'idée de garder les données du ME sur des lignes de cache à part (`tools/psp/me_linkfile.py`) et celle de vider le cache du ME à son démarrage (`src/pc/psp_me_entry.s`).
 - **ghurone / Sonic-R-PSP** — les idées de l'arène de sommets en cache et de laisser le GE faire le découpage latéral, ainsi que l'indice sur les options du compilateur, viennent de leur portage de Sonic R pour PSP.
 - **beckerd ([psp_mk64_portable](https://github.com/beckerd/psp_mk64_portable)) et JustKidding23 ([Ocarina-of-Time-PSP](https://github.com/JustKidding23/Ocarina-of-Time-PSP), basé sur [z2442/oot-PSP](https://github.com/z2442/oot-PSP))** — l'idée de ne distribuer aucune donnée du jeu et de la construire sur la PSP, à partir de la ROM du joueur, au premier lancement vient de ces deux portages PSP (Mario Kart 64 et Ocarina of Time). L'installateur de ce dépôt (`psp/installer/`) est une implémentation distincte : il reconstruit `SM64.PRX` à partir d'un modèle et d'un manifeste.
 - **sm64coopdx / sm64ex-coop** — référence pour la conception du multijoueur (synchronisation, menus, messages, réglages de la partie) et source des ressources des personnages adaptées pour ce portage (Luigi, Toad, Waluigi et Wario) : modèles et textures, têtes du HUD, banques sonores et échantillons vocaux. Les voix y sont attribuées à Andrat (Luigi, aussi utilisée pour Waluigi), Dark the Eagle (Wario) et Ninten_King_64 (Toad). sm64coopdx s'appuie sur sm64ex-coop (djoslin0 et contributeurs) et DynOS (PeachyPeach). Ces ressources appartiennent à leurs auteurs respectifs et ne sont pas couvertes par la licence de ce projet ; elles sont incluses parce que le multijoueur en a besoin. sm64coopdx ne publie pas de licence pour elles : si vous êtes l'un de leurs auteurs et souhaitez qu'elles soient retirées ou créditées autrement, ouvrez une issue.
