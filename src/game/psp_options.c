@@ -509,13 +509,13 @@ static const char *const sTrOptions[LANG_COUNT] = TR("Options", "Options", "Opti
 /* The host settings (sm64coopdx's "Host Settings"): the rules of the rooms this console hosts. They are chosen on the file select (Multiplayer menu ->
  * Host a Game) before the room opens and travel to the client with the welcome (pc/psp_netplay.c), so both consoles play by the host's; they are not in
  * the pause menu: a room keeps its rules from start to end. Stored in sm64config.txt, [Multiplayer]. */
-static int sHs[PSP_NP_SET_COUNT] = { 1, 2, 1, 0, 1, 0 }; /* (PSP_NP_SET_DEFAULTS) */
-static const int sHsCount[PSP_NP_SET_COUNT] = { 2, 3, 3, 3, 2, 2 };
+static int sHs[PSP_NP_SET_COUNT] = { 1, 2, 1, 0, 1, 0, 0 }; /* (PSP_NP_SET_DEFAULTS) */
+static const int sHsCount[PSP_NP_SET_COUNT] = { 2, 3, 3, 3, 2, 2, 2 };
 static const char *const sHsKey[PSP_NP_SET_COUNT] = { "nametags", "player_interaction", "knockback_strength", "on_star_collection", "bubble_on_death",
-                                                       "skip_intro" };
+                                                       "skip_intro", "pause_anywhere" };
 static const char *const sHsCfg[PSP_NP_SET_COUNT][3] = {
     { "Off", "On", NULL }, { "Non-solid", "Solid", "Friendly Fire" }, { "Weak", "Normal", "Too much" }, { "Leave Level", "Stay in Level", "Non-Stop" },
-    { "Off", "On", NULL }, { "Off", "On", NULL },
+    { "Off", "On", NULL }, { "Off", "On", NULL }, { "Off", "On", NULL },
 };
 /* sm64coopdx's own wording (its lang files, HOST_SETTINGS) where it fits the font */
 static const char *const sTrHsLabel[PSP_NP_SET_COUNT][LANG_COUNT] = {
@@ -525,6 +525,7 @@ static const char *const sTrHsLabel[PSP_NP_SET_COUNT][LANG_COUNT] = {
     TR("On Star Collection", "Obtention d'étoile", "Beim Stern sammeln", "スターを トッタラ"),
     TR("Bubble On Death", "Bulles (mort)", "Blase beim Tod", "ヤラレタラ バブル"),
     TR("Skip Intro Cutscene", "Passer l'intro", "Intro überspringen", "オープニングを トバス"),
+    TR("Pause Anywhere", "Pause partout", "Überall pausieren", "ドコデモ ポーズ"),
 };
 static const char *const sTrHsVal[PSP_NP_SET_COUNT][3][LANG_COUNT] = {
     { TR("Off", "Non", "Aus", "オフ"), TR("On", "Oui", "Ein", "オン"), TR("", "", "", "") },
@@ -533,6 +534,7 @@ static const char *const sTrHsVal[PSP_NP_SET_COUNT][3][LANG_COUNT] = {
     { TR("Weak", "Faible", "Schwach", "ヨワイ"), TR("Normal", "Normal", "Normal", "フツウ"), TR("Too much", "Beaucoup trop", "Zu stark", "ツヨスギ") },
     { TR("Leave Level", "Sortir du niveau", "Level verlassen", "コースを デル"), TR("Stay in Level", "Rester dans le niveau", "Im Level bleiben", "コースニ ノコル"),
       TR("Non-Stop", "Non-stop", "Non-Stop", "ノンストップ") },
+    { TR("Off", "Non", "Aus", "オフ"), TR("On", "Oui", "Ein", "オン"), TR("", "", "", "") },
     { TR("Off", "Non", "Aus", "オフ"), TR("On", "Oui", "Ein", "オン"), TR("", "", "", "") },
     { TR("Off", "Non", "Aus", "オフ"), TR("On", "Oui", "Ein", "オン"), TR("", "", "", "") },
 };
@@ -1190,6 +1192,7 @@ void psp_options_save_file(const char *filename) {
             "Leave Level, Stay in Level or Non-Stop (what happens after a star: the normal exit, a dance and you stay, or no dance at all)",
             "Off or On (a player who dies floats to the other one in a bubble and comes back when it is popped)",
             "Off or On (no Lakitu opening when a new file is started in a room)",
+            "Off or On (START also pauses in the air, through doors and in first person)",
         };
         fprintf(f, "\n[Multiplayer]\n"
                    "# The rules of the rooms you host (file select: SELECT, Host a Game). Whoever joins plays by the host's rules.\n");

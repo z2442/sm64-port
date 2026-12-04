@@ -90,6 +90,194 @@ struct GraphNodeObject gMirrorRemote; /* PSP WLAN multiplayer: the same for the 
 // (message NPC related things, the Mario head geo, and Mario geo
 // functions)
 
+#ifdef TARGET_PSP
+/* 60 fps for Mario's head (title and game over screens). Goddard makes its own vertices and matrices once per tick into two
+ * buffers that take turns, so the previous tick's list is still intact. For the in-between frame, a copy of this tick's list
+ * is made with every matrix and vertex halfway between the previous tick's and this one's, object by object (Goddard
+ * objects that are made again each tick, like the sparks, or do not match stay as they are). If nothing matches (another
+ * screen, the first tick...) or there is no room in the draw list, nothing changes: the head is drawn as before. */
+#include <string.h>
+extern Gfx *gGeoGeneratedListInterp;
+static Gfx *sGdPrevList[4];
+static u32 sGdPrevTimer[4];
+
+/* The next vertex, matrix or call command of a list (the other commands, lights and render modes, can differ from one
+ * tick to the next without changing the shape). NULL at the end of the list. */
+static const Gfx *gd_next_data_cmd(const Gfx *g) {
+    int guard = 0;
+    for (; guard < 4096; g++, guard++) {
+        u8 op = (u8) (g->words.w0 >> 24);
+        if (op == G_VTX || op == G_MTX || op == G_DL) {
+            return g;
+        }
+        if (op == (u8) G_ENDDL) {
+            return NULL;
+        }
+    }
+    return NULL;
+}
+
+/* A "piece" of a list: the vertex/matrix commands up to the next call (included), which is one Goddard object (its matrix,
+ * its vertices, its shape). Two pieces match if they have the same commands with the same vertex counts and, for a call
+ * to a list shared by both ticks, the same target. */
+#define GD_PIECE_MAX 16
+struct GdPiece { const Gfx *cmd[GD_PIECE_MAX]; int n; const Gfx *end; };
+
+static int gd_piece_next(const Gfx *g, struct GdPiece *pc) {
+    pc->n = 0;
+    while ((g = gd_next_data_cmd(g)) != NULL) {
+        if (pc->n >= GD_PIECE_MAX) {
+            return 0;
+        }
+        pc->cmd[pc->n++] = g;
+        if ((u8) (g->words.w0 >> 24) == G_DL) {
+            pc->end = g + 1;
+            return 1;
+        }
+        g++;
+    }
+    pc->end = NULL;
+    return pc->n > 0;
+}
+
+static int gd_piece_match(const struct GdPiece *a, const struct GdPiece *b) {
+    int k;
+    if (a->n != b->n) {
+        return 0;
+    }
+    for (k = 0; k < a->n; k++) {
+        u32 wa = (u32) a->cmd[k]->words.w0, wb = (u32) b->cmd[k]->words.w0;
+        u8 op = (u8) (wa >> 24);
+        if (op != (u8) (wb >> 24)) {
+            return 0;
+        }
+        if (op == G_VTX && wa != wb) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static Gfx *gd_interp_list(const Gfx *cur, const Gfx *prev, int depth);
+
+/* Writes into o (a copy of cur's command) the in-between version, using p (the matching command of the previous tick). */
+static int gd_interp_cmd(Gfx *o, const Gfx *c, const Gfx *p, int depth) {
+    u8 op = (u8) (c->words.w0 >> 24);
+    if (c->words.w1 == p->words.w1) {
+        return 1;
+    }
+    if (op == G_VTX) {
+        int k;
+        int cnt = (int) ((c->words.w0 >> 12) & 0xFF);
+        const Vtx *vc = (const Vtx *) c->words.w1;
+        const Vtx *vp = (const Vtx *) p->words.w1;
+        Vtx *vo;
+        for (k = 0; k < cnt; k++) {
+            if (vp[k].v.ob[0] != vc[k].v.ob[0] || vp[k].v.ob[1] != vc[k].v.ob[1] || vp[k].v.ob[2] != vc[k].v.ob[2]) {
+                break;
+            }
+        }
+        if (k == cnt) {
+            return 1; /* the same vertices (they are moved by the matrices): nothing to make */
+        }
+        if ((vo = alloc_display_list(cnt * sizeof(Vtx))) == NULL) {
+            return 0;
+        }
+        for (k = 0; k < cnt; k++) {
+            vo[k] = vc[k];
+            vo[k].v.ob[0] = (vp[k].v.ob[0] + vc[k].v.ob[0]) * 0.5f;
+            vo[k].v.ob[1] = (vp[k].v.ob[1] + vc[k].v.ob[1]) * 0.5f;
+            vo[k].v.ob[2] = (vp[k].v.ob[2] + vc[k].v.ob[2]) * 0.5f;
+        }
+        o->words.w1 = (uintptr_t) vo;
+    } else if (op == G_MTX) {
+        int k;
+        float diff = 0.0f, size = 0.0f;
+        const float *mc = &((const Mtx *) c->words.w1)->m[0][0];
+        const float *mp = &((const Mtx *) p->words.w1)->m[0][0];
+        Mtx *mo;
+        for (k = 0; k < 16; k++) {
+            diff += fabsf(mp[k] - mc[k]);
+            size += fabsf(mc[k]);
+        }
+        if (diff > size * 0.3f) {
+            return 1; /* too different to be the same object one tick later (a spark that was made again...): as it is */
+        }
+        if ((mo = alloc_display_list(sizeof(Mtx))) == NULL) {
+            return 0;
+        }
+        for (k = 0; k < 16; k++) {
+            (&mo->m[0][0])[k] = (mp[k] + mc[k]) * 0.5f;
+        }
+        o->words.w1 = (uintptr_t) mo;
+    } else if (op == G_DL) {
+        Gfx *sub = gd_interp_list((const Gfx *) c->words.w1, (const Gfx *) p->words.w1, depth + 1);
+        if (sub == NULL) {
+            return 0;
+        }
+        o->words.w1 = (uintptr_t) sub;
+    }
+    return 1;
+}
+
+static Gfx *gd_interp_list(const Gfx *cur, const Gfx *prev, int depth) {
+    const Gfx *c;
+    const Gfx *pcur = prev; /* where the search in the previous list goes on from */
+    Gfx *out;
+    int n = 0;
+    if (depth > 8) {
+        return NULL;
+    }
+    for (c = cur; ; c++) { /* length (up to the end or a branch) */
+        u8 op = (u8) (c->words.w0 >> 24);
+        n++;
+        if (op == (u8) G_ENDDL || (op == G_DL && ((c->words.w0 >> 16) & 1)) || n > 4096) {
+            break;
+        }
+    }
+    if (n > 4096 || (out = alloc_display_list(n * sizeof(Gfx))) == NULL) {
+        return NULL;
+    }
+    memcpy(out, cur, n * sizeof(Gfx));
+    c = cur;
+    for (;;) {
+        struct GdPiece a, b;
+        const Gfx *search = pcur;
+        int found = 0, tries = 0, k;
+        const Gfx *tgt;
+        if (!gd_piece_next(c, &a)) {
+            break;
+        }
+        tgt = (const Gfx *) a.cmd[a.n - 1]->words.w1;
+        /* look for the same piece further on in the previous list: the same shared target first, else the first one
+         * with the same commands (an object made again each tick) */
+        while (search != NULL && tries < 64 && gd_piece_next(search, &b)) {
+            if (gd_piece_match(&a, &b) && ((const Gfx *) b.cmd[b.n - 1]->words.w1 == tgt || (u8) (a.cmd[a.n - 1]->words.w0 >> 24) != G_DL
+                                           || (tries == 0))) {
+                found = 1;
+                break;
+            }
+            search = b.end;
+            tries++;
+        }
+        if (found) {
+            for (k = 0; k < a.n; k++) {
+                if (!gd_interp_cmd(out + (a.cmd[k] - cur), a.cmd[k], b.cmd[k], depth)) {
+                    return NULL;
+                }
+            }
+            pcur = b.end;
+        } else {
+        }
+        if (a.end == NULL || a.end - cur >= n) {
+            break;
+        }
+        c = a.end;
+    }
+    return out;
+}
+#endif
+
 /**
  * Geo node script that draws Mario's head on the title screen.
  */
@@ -104,6 +292,16 @@ Gfx *geo_draw_mario_head_goddard(s32 callContext, struct GraphNode *node, Mat4 *
             gd_copy_p1_contpad(gPlayer1Controller->controllerData);
         }
         gfx = (Gfx *) PHYSICAL_TO_VIRTUAL(gdm_gettestdl(asGenerated->parameter));
+#ifdef TARGET_PSP
+        {
+            int slot = asGenerated->parameter & 3;
+            if (gfx != NULL && sGdPrevList[slot] != NULL && sGdPrevList[slot] != gfx && sGdPrevTimer[slot] + 1 == gGlobalTimer) {
+                gGeoGeneratedListInterp = gd_interp_list(gfx, sGdPrevList[slot], 0);
+            }
+            sGdPrevList[slot] = gfx;
+            sGdPrevTimer[slot] = gGlobalTimer;
+        }
+#endif
         D_8032C6A0 = gd_vblank;
         sfx = gd_sfx_to_play();
         play_menu_sounds(sfx);

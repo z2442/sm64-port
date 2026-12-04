@@ -826,17 +826,29 @@ static void geo_process_display_list(struct GraphNodeDisplayList *node) {
  * Process a generated list. Instead of storing a pointer to a display list,
  * the list is generated on the fly by a function.
  */
+/* A generated node's function can leave here the list for the in-between frame of a 60 fps tick (Mario's head on the
+ * title screen: its vertices are made by Goddard, not by matrices, so they are not interpolated by themselves). */
+Gfx *gGeoGeneratedListInterp = NULL;
+
 static void geo_process_generated_list(struct GraphNodeGenerated *node) {
     if (node->fnNode.func != NULL) {
+        Gfx *list;
+        gGeoGeneratedListInterp = NULL;
         LPROF_BEGIN(lp_f);
-        Gfx *list = node->fnNode.func(GEO_CONTEXT_RENDER, &node->fnNode.node,
-                                     (struct AllocOnlyPool *) gMatStack[gMatStackIndex]);
+        list = node->fnNode.func(GEO_CONTEXT_RENDER, &node->fnNode.node,
+                                 (struct AllocOnlyPool *) gMatStack[gMatStackIndex]);
         LPROF_END(lp_f, LP_FN);
         LPROF_COUNT(LC_NFN);
 
         if (list != 0) {
-            geo_append_display_list((void *) VIRTUAL_TO_PHYSICAL(list), node->fnNode.node.flags >> 8);
+            if (gGeoGeneratedListInterp != NULL) {
+                geo_append_display_list2((void *) VIRTUAL_TO_PHYSICAL(list),
+                                         (void *) VIRTUAL_TO_PHYSICAL(gGeoGeneratedListInterp), node->fnNode.node.flags >> 8);
+            } else {
+                geo_append_display_list((void *) VIRTUAL_TO_PHYSICAL(list), node->fnNode.node.flags >> 8);
+            }
         }
+        gGeoGeneratedListInterp = NULL;
     }
     if (node->fnNode.node.children != NULL) {
         geo_process_node_and_siblings(node->fnNode.node.children);
