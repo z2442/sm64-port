@@ -320,7 +320,7 @@ C_FILES := $(foreach dir,$(SRC_DIRS),$(wildcard $(dir)/*.c)) $(LEVEL_C_FILES)
 CXX_FILES := $(foreach dir,$(SRC_DIRS),$(wildcard $(dir)/*.cpp))
 S_FILES := $(foreach dir,$(ASM_DIRS),$(wildcard $(dir)/*.s))
 ifeq ($(TARGET_PSP),1)
-  PSP_S_FILES := src/pc/gfx/gfx_clip_vfpu.s src/pc/gfx/gfx_transform_vfpu.s src/pc/psp_me_kcall.s src/pc/psp_dve_user.s src/pc/psp_crash_user.s
+  PSP_S_FILES := src/pc/gfx/gfx_clip_vfpu.s src/pc/gfx/gfx_transform_vfpu.s src/pc/psp_me_kcall.s src/pc/psp_me_entry.s src/pc/psp_dve_user.s src/pc/psp_crash_user.s
   S_FILES += $(PSP_S_FILES)
 endif
 ULTRA_C_FILES := $(foreach dir,$(ULTRA_SRC_DIRS),$(wildcard $(dir)/*.c))
@@ -549,7 +549,8 @@ ifeq ($(TARGET_PSP),1)
     PLATFORM_CFLAGS  += -pg
     PLATFORM_LDFLAGS += -pg
   else
-    PLATFORM_LDFLAGS += -specs=$(PSPSDK_PREFIX)/lib/prxspecs -Wl,-q,-T$(PSPSDK_PREFIX)/lib/linkfile.prx $(PSPSDK_PREFIX)/lib/prxexports.o
+    # linkfile.prx with the Media Engine's data kept apart in the cache (tools/psp/me_linkfile.py)
+    PLATFORM_LDFLAGS += -specs=$(PSPSDK_PREFIX)/lib/prxspecs -Wl,-q,-T$(BUILD_DIR)/linkfile_me.prx $(PSPSDK_PREFIX)/lib/prxexports.o
   endif
 endif
 ifeq ($(TARGET_WEB),1)
@@ -986,9 +987,17 @@ $(BUILD_DIR)/$(TARGET).objdump: $(ELF)
 	$(OBJDUMP) -D $< > $@
 
 else
+ifeq ($(TARGET_PSP),1)
+ifneq ($(PROFILE_PSP),1)
+$(BUILD_DIR)/linkfile_me.prx: $(PSPSDK_PREFIX)/lib/linkfile.prx tools/psp/me_linkfile.py
+	$(PYTHON) tools/psp/me_linkfile.py make $< $@
+$(EXE): $(BUILD_DIR)/linkfile_me.prx
+endif
+endif
 $(EXE): $(O_FILES) $(MIO0_FILES:.mio0=.o) $(SOUND_OBJ_FILES) $(ULTRA_O_FILES) $(GODDARD_O_FILES) Makefile
 	$(LD) -L $(BUILD_DIR) -o $@ $(O_FILES) $(SOUND_OBJ_FILES) $(ULTRA_O_FILES) $(GODDARD_O_FILES) $(LDFLAGS)
 ifeq ($(TARGET_PSP),1)
+	@if [ "$(PROFILE_PSP)" != "1" ]; then $(PYTHON) tools/psp/me_linkfile.py check $@; fi
 	psp-fixup-imports $@
 	$(PYTHON) tools/psp/check_imports.py $@
 	@if [ "$(PROFILE_PSP)" != "1" ]; then \
@@ -998,7 +1007,7 @@ ifeq ($(TARGET_PSP),1)
 # The port's version, shown by the XMB (Triangle > Information) for the EBOOT: change it here for each release (`make ... PORT_VERSION=x.y.z`
 # overrides it). It goes into PARAM.SFO as APP_VER "0X.YZ" and DISC_VERSION "X.YZ": the XMB has two digits after the point (minor and patch,
 # 9 at most each), so 1.2.0 shows as 01.20. (Not VERSION: that one is the game's region, us/jp/eu/sh.)
-PORT_VERSION ?= 1.3.0
+PORT_VERSION ?= 1.3.2
 PORT_VERSION_XYZ := $(shell echo '$(PORT_VERSION)' | sed 's/[-+].*//')
 SFO_VERSION = $(shell echo '$(PORT_VERSION_XYZ)' | awk -F. '{m=$$2>9?9:$$2;p=$$3>9?9:$$3;printf "$(1)",$$1,m,p}')
 SFOFLAGS := -s APP_VER=$(call SFO_VERSION,%02d.%d%d) -s DISC_VERSION=$(call SFO_VERSION,%d.%d%d)
@@ -1080,7 +1089,8 @@ $(BUILD_DIR)/src/pc/psp_watchdog.o: $(CRASHLOG_DIR)/crashlog_prx.inc
 
 pbp: $(EXE)
 	@mkdir -p $(BUILD_DIR)/mario64
-	mksfoex -d MEMSIZE=1 $(SFOFLAGS) $(TITLE) $(BUILD_DIR)/PARAM.SFO
+	# (no MEMSIZE=1: the game fits in the normal 24 MB, as on a PSP-1000, and the PSP Go keeps a paused game in the extra memory)
+	mksfoex $(SFOFLAGS) $(TITLE) $(BUILD_DIR)/PARAM.SFO
 	$(PYTHON) tools/psp/sort_sfo.py $(BUILD_DIR)/PARAM.SFO # keys in alphabetical order, as in Sony's (see the script)
 	@if [ "$(PROFILE_PSP)" = "1" ]; then \
 		pack-pbp $(BUILD_DIR)/mario64/EBOOT.PBP $(BUILD_DIR)/PARAM.SFO $(EBOOT_DIR)/ICON0.png NULL NULL $(EBOOT_DIR)/PIC0.png $(EBOOT_DIR)/SND0.at3 $(EXE) NULL; \

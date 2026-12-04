@@ -45,7 +45,8 @@ $(OUT)/installer.prx: $(OUT)/installer.elf
 
 # (also remade when the main Makefile changes: that is where the version is)
 $(OUT)/EBOOT.PBP: $(OUT)/installer.prx $(TOP)/Makefile
-	mksfoex -d MEMSIZE=1 $(SFOFLAGS) $(TITLE) $(OUT)/PARAM.SFO
+	# (no MEMSIZE=1, the same as the game's EBOOT: see the main Makefile)
+	mksfoex $(SFOFLAGS) $(TITLE) $(OUT)/PARAM.SFO
 	python3 $(TOP)/tools/psp/sort_sfo.py $(OUT)/PARAM.SFO # keys in alphabetical order, as in Sony's (see the script)
 	pack-pbp $@ $(OUT)/PARAM.SFO $(EBOOT_DIR)/ICON0.png NULL NULL $(EBOOT_DIR)/PIC0.png $(EBOOT_DIR)/SND0.at3 $< NULL
 

@@ -185,7 +185,8 @@ static int psp_me_kreset(void) {
     return 0;
 }
 
-__attribute__((noinline, aligned(4))) void meLibOnProcess(void) {
+/* The ME's code, entered from meLibOnProcess (psp_me_entry.s) once its data cache has been initialized. Never returns. */
+__attribute__((noinline, noreturn, aligned(4))) void psp_me_worker(void) {
     sPspMeProgress = PSP_ME_PROGRESS_ENTERED;
     meLibSync();
 
@@ -245,6 +246,8 @@ __attribute__((noinline, aligned(4))) void meLibOnProcess(void) {
     sPspMeState = PSP_ME_STATE_HALTED;
     meLibSync();
     meLibHalt();
+    for (;;) {
+    }
 }
 
 int psp_me_boot(void) {
