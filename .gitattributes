@@ -1,5 +1,6 @@
-# Set the default behavior, in case people don't have core.autocrlf set.
-* text=auto
+# Text files are always checked out with LF line endings, also on Windows: the build runs inside Docker/Linux,
+# where a CRLF ending breaks the scripts ("python3\r: No such file or directory").
+* text=auto eol=lf
 
 # List text files in case git doesn't characterize correctly
 *.c text
