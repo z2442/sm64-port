@@ -91,18 +91,26 @@ struct GraphNodeObject gMirrorRemote; /* PSP WLAN multiplayer: the same for the 
 // functions)
 
 #ifdef TARGET_PSP
-/* 60 fps for Mario's head (title and game over screens). Goddard makes its own vertices and matrices once per tick into two
- * buffers that take turns, so the previous tick's list is still intact. For the in-between frame, a copy of this tick's list
- * is made with every matrix and vertex halfway between the previous tick's and this one's, object by object (Goddard
- * objects that are made again each tick, like the sparks, or do not match stay as they are). If nothing matches (another
- * screen, the first tick...) or there is no room in the draw list, nothing changes: the head is drawn as before. */
+/* 60 fps for Mario's head (title and game over screens). Goddard makes its own matrices and vertices once per tick into two
+ * buffers that take turns, so the previous tick's list is still intact. For the in-between frame, a copy of this tick's
+ * list is made where each matrix (and group of vertices) is halfway between the previous tick's matching one and this
+ * one's: Goddard emits its joints in the same order every tick, so they are paired by their place counted from the end.
+ * If a pair is too different to be the same joint, or there is no room in the draw list, that part (or the whole head)
+ * is drawn as in this tick, as before. Only the lists that change are copied. */
 #include <string.h>
 extern Gfx *gGeoGeneratedListInterp;
 static Gfx *sGdPrevList[4];
 static u32 sGdPrevTimer[4];
 
-/* The next vertex, matrix or call command of a list (the other commands, lights and render modes, can differ from one
- * tick to the next without changing the shape). NULL at the end of the list. */
+#define GD_MAX_FLAT 1024
+static const Mtx *sGdPrevMtx[GD_MAX_FLAT];
+static u32 sGdPrevMtxSig[GD_MAX_FLAT];
+static const Gfx *sGdPrevVtx[GD_MAX_FLAT];
+static int sGdPrevMtxN, sGdPrevVtxN, sGdMtxK, sGdVtxK;
+
+static void gd_flatten(const Gfx *g, int depth, int *nm, int *nv, int store);
+
+/* The next vertex, matrix or call command of a list (NULL at its end). */
 static const Gfx *gd_next_data_cmd(const Gfx *g) {
     int guard = 0;
     for (; guard < 4096; g++, guard++) {
@@ -117,164 +125,169 @@ static const Gfx *gd_next_data_cmd(const Gfx *g) {
     return NULL;
 }
 
-/* A "piece" of a list: the vertex/matrix commands up to the next call (included), which is one Goddard object (its matrix,
- * its vertices, its shape). Two pieces match if they have the same commands with the same vertex counts and, for a call
- * to a list shared by both ticks, the same target. */
-#define GD_PIECE_MAX 16
-struct GdPiece { const Gfx *cmd[GD_PIECE_MAX]; int n; const Gfx *end; };
-
-static int gd_piece_next(const Gfx *g, struct GdPiece *pc) {
-    pc->n = 0;
-    while ((g = gd_next_data_cmd(g)) != NULL) {
-        if (pc->n >= GD_PIECE_MAX) {
-            return 0;
-        }
-        pc->cmd[pc->n++] = g;
-        if ((u8) (g->words.w0 >> 24) == G_DL) {
-            pc->end = g + 1;
-            return 1;
-        }
-        g++;
-    }
-    pc->end = NULL;
-    return pc->n > 0;
-}
-
-static int gd_piece_match(const struct GdPiece *a, const struct GdPiece *b) {
-    int k;
-    if (a->n != b->n) {
+/* What a matrix is used for: the next vertex or call command after it in its list (its kind, and how many vertices it
+ * loads or the list it calls loads). Two joints of the same kind have the same one; a matrix paired with another joint's
+ * would not. */
+static u32 gd_mtx_sig(const Gfx *g, int depth) {
+    g = gd_next_data_cmd(g + 1);
+    if (g == NULL) {
         return 0;
-    }
-    for (k = 0; k < a->n; k++) {
-        u32 wa = (u32) a->cmd[k]->words.w0, wb = (u32) b->cmd[k]->words.w0;
-        u8 op = (u8) (wa >> 24);
-        if (op != (u8) (wb >> 24)) {
-            return 0;
+    } else {
+        u8 op = (u8) (g->words.w0 >> 24);
+        if (op == G_VTX) {
+            return (1u << 24) | ((g->words.w0 >> 12) & 0xFF);
+        } else if (op == G_DL) {
+            int m = 0, v = 0;
+            gd_flatten((const Gfx *) g->words.w1, depth + 1, &m, &v, 0);
+            return (2u << 24) | ((u32) (m & 0xFF) << 16) | (u32) (v & 0xFFFF);
         }
-        if (op == G_VTX && wa != wb) {
-            return 0;
-        }
+        return 3u << 24; /* (another matrix) */
     }
-    return 1;
 }
 
-static Gfx *gd_interp_list(const Gfx *cur, const Gfx *prev, int depth);
-
-/* Writes into o (a copy of cur's command) the in-between version, using p (the matching command of the previous tick). */
-static int gd_interp_cmd(Gfx *o, const Gfx *c, const Gfx *p, int depth) {
-    u8 op = (u8) (c->words.w0 >> 24);
-    if (c->words.w1 == p->words.w1) {
-        return 1;
-    }
-    if (op == G_VTX) {
-        int k;
-        int cnt = (int) ((c->words.w0 >> 12) & 0xFF);
-        const Vtx *vc = (const Vtx *) c->words.w1;
-        const Vtx *vp = (const Vtx *) p->words.w1;
-        Vtx *vo;
-        for (k = 0; k < cnt; k++) {
-            if (vp[k].v.ob[0] != vc[k].v.ob[0] || vp[k].v.ob[1] != vc[k].v.ob[1] || vp[k].v.ob[2] != vc[k].v.ob[2]) {
-                break;
-            }
-        }
-        if (k == cnt) {
-            return 1; /* the same vertices (they are moved by the matrices): nothing to make */
-        }
-        if ((vo = alloc_display_list(cnt * sizeof(Vtx))) == NULL) {
-            return 0;
-        }
-        for (k = 0; k < cnt; k++) {
-            vo[k] = vc[k];
-            vo[k].v.ob[0] = (vp[k].v.ob[0] + vc[k].v.ob[0]) * 0.5f;
-            vo[k].v.ob[1] = (vp[k].v.ob[1] + vc[k].v.ob[1]) * 0.5f;
-            vo[k].v.ob[2] = (vp[k].v.ob[2] + vc[k].v.ob[2]) * 0.5f;
-        }
-        o->words.w1 = (uintptr_t) vo;
-    } else if (op == G_MTX) {
-        int k;
-        float diff = 0.0f, size = 0.0f;
-        const float *mc = &((const Mtx *) c->words.w1)->m[0][0];
-        const float *mp = &((const Mtx *) p->words.w1)->m[0][0];
-        Mtx *mo;
-        for (k = 0; k < 16; k++) {
-            diff += fabsf(mp[k] - mc[k]);
-            size += fabsf(mc[k]);
-        }
-        if (diff > size * 0.3f) {
-            return 1; /* too different to be the same object one tick later (a spark that was made again...): as it is */
-        }
-        if ((mo = alloc_display_list(sizeof(Mtx))) == NULL) {
-            return 0;
-        }
-        for (k = 0; k < 16; k++) {
-            (&mo->m[0][0])[k] = (mp[k] + mc[k]) * 0.5f;
-        }
-        o->words.w1 = (uintptr_t) mo;
-    } else if (op == G_DL) {
-        Gfx *sub = gd_interp_list((const Gfx *) c->words.w1, (const Gfx *) p->words.w1, depth + 1);
-        if (sub == NULL) {
-            return 0;
-        }
-        o->words.w1 = (uintptr_t) sub;
-    }
-    return 1;
-}
-
-static Gfx *gd_interp_list(const Gfx *cur, const Gfx *prev, int depth) {
-    const Gfx *c;
-    const Gfx *pcur = prev; /* where the search in the previous list goes on from */
-    Gfx *out;
-    int n = 0;
+/* Every matrix and vertex command of a list and the lists it calls, in the order they are run. */
+static void gd_flatten(const Gfx *g, int depth, int *nm, int *nv, int store) {
+    int guard = 0;
     if (depth > 8) {
-        return NULL;
+        return;
     }
-    for (c = cur; ; c++) { /* length (up to the end or a branch) */
-        u8 op = (u8) (c->words.w0 >> 24);
+    for (; guard < 4096; g++, guard++) {
+        u8 op = (u8) (g->words.w0 >> 24);
+        if (op == G_MTX) {
+            if (store && *nm < GD_MAX_FLAT) {
+                sGdPrevMtx[*nm] = (const Mtx *) g->words.w1;
+                sGdPrevMtxSig[*nm] = gd_mtx_sig(g, depth);
+            }
+            (*nm)++;
+        } else if (op == G_VTX) {
+            if (store && *nv < GD_MAX_FLAT) {
+                sGdPrevVtx[*nv] = g;
+            }
+            (*nv)++;
+        } else if (op == G_DL) {
+            gd_flatten((const Gfx *) g->words.w1, depth + 1, nm, nv, store);
+            if ((g->words.w0 >> 16) & 1) {
+                return; /* (a branch: this list ends there) */
+            }
+        } else if (op == (u8) G_ENDDL) {
+            return;
+        }
+    }
+}
+
+/* The in-between copy of a list, or the list itself when nothing in it (or in what it calls) changes. */
+static const Gfx *gd_interp_copy(const Gfx *list, int depth) {
+    u8 *mark = gGfxPoolEnd;
+    const Gfx *g;
+    Gfx *out;
+    int n = 0, changed = 0, i;
+    if (depth > 8) {
+        return list;
+    }
+    for (g = list; ; g++) { /* length (up to the end or a branch) */
+        u8 op = (u8) (g->words.w0 >> 24);
         n++;
-        if (op == (u8) G_ENDDL || (op == G_DL && ((c->words.w0 >> 16) & 1)) || n > 4096) {
+        if (op == (u8) G_ENDDL || (op == G_DL && ((g->words.w0 >> 16) & 1)) || n > 4096) {
             break;
         }
     }
     if (n > 4096 || (out = alloc_display_list(n * sizeof(Gfx))) == NULL) {
-        return NULL;
+        return list;
     }
-    memcpy(out, cur, n * sizeof(Gfx));
-    c = cur;
-    for (;;) {
-        struct GdPiece a, b;
-        const Gfx *search = pcur;
-        int found = 0, tries = 0, k;
-        const Gfx *tgt;
-        if (!gd_piece_next(c, &a)) {
-            break;
-        }
-        tgt = (const Gfx *) a.cmd[a.n - 1]->words.w1;
-        /* look for the same piece further on in the previous list: the same shared target first, else the first one
-         * with the same commands (an object made again each tick) */
-        while (search != NULL && tries < 64 && gd_piece_next(search, &b)) {
-            if (gd_piece_match(&a, &b) && ((const Gfx *) b.cmd[b.n - 1]->words.w1 == tgt || (u8) (a.cmd[a.n - 1]->words.w0 >> 24) != G_DL
-                                           || (tries == 0))) {
-                found = 1;
-                break;
+    memcpy(out, list, n * sizeof(Gfx));
+    for (i = 0; i < n; i++) {
+        u8 op = (u8) (out[i].words.w0 >> 24);
+        if (op == G_MTX) {
+            const int k = sGdMtxK++; /* (already counted from the end: see gd_interp_list) */
+            const float *mc = &((const Mtx *) out[i].words.w1)->m[0][0];
+            const float *mp;
+            float diff = 0.0f, size = 0.0f;
+            Mtx *mo;
+            int e;
+            const u32 sig = gd_mtx_sig(&list[i], depth);
+            /* The sparks (one matrix and a one-vertex list each) are left as they are: there are more or fewer of them each
+             * tick and nothing says which one is which, so averaging two would draw a spark where there is none. */
+            if (sig == ((2u << 24) | 1u) || k < 0 || k >= sGdPrevMtxN || k >= GD_MAX_FLAT
+                || (const float *) (mp = &sGdPrevMtx[k]->m[0][0]) == mc || sGdPrevMtxSig[k] != sig) {
+                continue;
             }
-            search = b.end;
-            tries++;
-        }
-        if (found) {
-            for (k = 0; k < a.n; k++) {
-                if (!gd_interp_cmd(out + (a.cmd[k] - cur), a.cmd[k], b.cmd[k], depth)) {
-                    return NULL;
+            for (e = 0; e < 16; e++) {
+                if ((e & 3) != 3 && e < 12) { /* the rotation and scale part (the 3x3 corner) */
+                    diff += fabsf(mp[e] - mc[e]);
+                    size += fabsf(mc[e]);
                 }
             }
-            pcur = b.end;
-        } else {
+            /* A joint that turned a lot in one tick (an eyelid snapping open...) is not averaged: halfway between two very
+             * different rotations is a squashed one, not the rotation in between. Nor one that is not the same joint. */
+            if (diff > size * 0.25f || (mo = alloc_display_list(sizeof(Mtx))) == NULL) {
+                continue; /* as it is */
+            }
+            for (e = 0; e < 16; e++) {
+                (&mo->m[0][0])[e] = (mp[e] + mc[e]) * 0.5f;
+            }
+            out[i].words.w1 = (uintptr_t) mo;
+            changed = 1;
+        } else if (op == G_VTX) {
+            const int k = sGdVtxK++;
+            const Gfx *pg;
+            const Vtx *vc = (const Vtx *) out[i].words.w1;
+            const Vtx *vp;
+            Vtx *vo;
+            int cnt = (int) ((out[i].words.w0 >> 12) & 0xFF), e;
+            if (k < 0 || k >= GD_MAX_FLAT || k >= sGdPrevVtxN) {
+                continue;
+            }
+            pg = sGdPrevVtx[k];
+            vp = (const Vtx *) pg->words.w1;
+            if (vp == vc || cnt <= 4 || cnt != (int) ((pg->words.w0 >> 12) & 0xFF)) { /* (a few vertices: a spark, left as it is) */
+                continue;
+            }
+            for (e = 0; e < cnt; e++) {
+                if (vp[e].v.ob[0] != vc[e].v.ob[0] || vp[e].v.ob[1] != vc[e].v.ob[1] || vp[e].v.ob[2] != vc[e].v.ob[2]) {
+                    break;
+                }
+            }
+            if (e == cnt || (vo = alloc_display_list(cnt * sizeof(Vtx))) == NULL) {
+                continue; /* the same vertices (they are moved by the matrices) */
+            }
+            for (e = 0; e < cnt; e++) {
+                vo[e] = vc[e];
+                vo[e].v.ob[0] = (vp[e].v.ob[0] + vc[e].v.ob[0]) * 0.5f;
+                vo[e].v.ob[1] = (vp[e].v.ob[1] + vc[e].v.ob[1]) * 0.5f;
+                vo[e].v.ob[2] = (vp[e].v.ob[2] + vc[e].v.ob[2]) * 0.5f;
+            }
+            out[i].words.w1 = (uintptr_t) vo;
+            changed = 1;
+        } else if (op == G_DL) {
+            const Gfx *sub = gd_interp_copy((const Gfx *) out[i].words.w1, depth + 1);
+            if (sub != (const Gfx *) out[i].words.w1) {
+                out[i].words.w1 = (uintptr_t) sub;
+                changed = 1;
+            }
         }
-        if (a.end == NULL || a.end - cur >= n) {
-            break;
-        }
-        c = a.end;
+    }
+    if (!changed) {
+        gGfxPoolEnd = mark; /* (nothing changed: give the copy back; this pool is a stack) */
+        return list;
     }
     return out;
+}
+
+static Gfx *gd_interp_list(const Gfx *cur, const Gfx *prev) {
+    int curMtxN = 0, curVtxN = 0;
+    const Gfx *res;
+    sGdPrevMtxN = sGdPrevVtxN = 0;
+    gd_flatten(prev, 0, &sGdPrevMtxN, &sGdPrevVtxN, 1);
+    gd_flatten(cur, 0, &curMtxN, &curVtxN, 0);
+    if (sGdPrevMtxN > GD_MAX_FLAT || curMtxN > GD_MAX_FLAT) {
+        return NULL;
+    }
+    /* Counted from the end: the sparks come first and there are more or fewer of them each tick, the head's joints come
+     * after them, always the same ones. (A spark paired with another one is let through only if it barely moved.) */
+    sGdMtxK = sGdPrevMtxN - curMtxN;
+    sGdVtxK = (sGdPrevVtxN > GD_MAX_FLAT || curVtxN > GD_MAX_FLAT) ? -100000 : sGdPrevVtxN - curVtxN;
+    res = gd_interp_copy(cur, 0);
+    return (res != cur) ? (Gfx *) res : NULL;
 }
 #endif
 
@@ -296,7 +309,7 @@ Gfx *geo_draw_mario_head_goddard(s32 callContext, struct GraphNode *node, Mat4 *
         {
             int slot = asGenerated->parameter & 3;
             if (gfx != NULL && sGdPrevList[slot] != NULL && sGdPrevList[slot] != gfx && sGdPrevTimer[slot] + 1 == gGlobalTimer) {
-                gGeoGeneratedListInterp = gd_interp_list(gfx, sGdPrevList[slot], 0);
+                gGeoGeneratedListInterp = gd_interp_list(gfx, sGdPrevList[slot]);
             }
             sGdPrevList[slot] = gfx;
             sGdPrevTimer[slot] = gGlobalTimer;
