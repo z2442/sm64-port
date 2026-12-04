@@ -1501,7 +1501,9 @@ s32 lvl_init_from_save_file(UNUSED s16 arg0, s32 levelNum) {
 #endif
     sWarpDest.type = WARP_TYPE_NOT_WARPING;
     sDelayedWarpOp = WARP_OP_NONE;
-    gShouldNotPlayCastleMusic = !save_file_exists(gCurrSaveFileNum - 1);
+    /* Netplay: with the room's "skip intro" rule there is no Lakitu on the bridge and no Bowser message the first time you go
+     * into the castle either (like sm64coopdx). Outside a room the setting reads 0, so it is the original. */
+    gShouldNotPlayCastleMusic = !save_file_exists(gCurrSaveFileNum - 1) && !psp_np_room_setting(PSP_NP_SET_SKIPINTRO);
 
     gCurrLevelNum = levelNum;
     gCurrCourseNum = COURSE_NONE;
