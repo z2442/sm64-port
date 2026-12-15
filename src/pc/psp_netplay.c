@@ -232,8 +232,13 @@ static uint32_t np_ev_resend_us(void) {
     return (wait < NP_EV_RESEND_US) ? NP_EV_RESEND_US : ((wait > 1500000U) ? 1500000U : wait);
 }
 
+/* counts the times the event queues were emptied (a new link: join, welcome or reconnection). The game keeps events that did not fit in the
+ * queue and drops them when this changes, as sm64coopdx forgets its reliable packets when a player disconnects (network_forget_all_reliable_from). */
+static volatile uint32_t sEvEpoch;
+
 static void np_events_reset(void) {
     const int lock = sceKernelCpuSuspendIntr();
+    sEvEpoch++;
     sEvOutHead = sEvOutTail = 0;
     sEvInHead = sEvInTail = 0;
     sEvSeq = 0;
@@ -1690,6 +1695,10 @@ void psp_netplay_frame(void) {
     if (!sGameActive && !psp_netplay_in_room()) {
         psp_np_game_keep_local_char(gPspSoloChar); /* single player: Mario, or Luigi when the file was chosen with L + R held (file_select.c) */
     }
+}
+
+unsigned int psp_np_world_epoch(void) {
+    return sEvEpoch;
 }
 
 int psp_np_world_send(const PspNpWorldEvent *e) {

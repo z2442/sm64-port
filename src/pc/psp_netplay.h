@@ -246,6 +246,7 @@ void psp_np_world_follow_running(struct Object *o);
 int psp_np_world_quiet(void); /* 1 while the world is not synced (the ending and the credits) */    /* the followed object whose behavior is running now (NULL: none) */
 void psp_np_world_spawned(struct Object *parent, struct Object *obj, int model, const void *behavior); /* every spawn_object (host: announces loot of enemies) */
 int psp_np_world_send(const PspNpWorldEvent *e);   /* queues an event for the other console (reliable, in order); 0 if the queue is full */
+unsigned int psp_np_world_epoch(void);            /* changes each time the link starts again and the events in flight are forgotten */
 int psp_np_world_take(PspNpWorldEvent *e);         /* next event received, 0 if none */
 void psp_np_world_collected(struct MarioState *m, struct Object *o, int type); /* the local player picked o up (game/psp_netplay_game.c) */
 extern int gPspNpStarByOther; /* the last red coin / secret was taken by the other player: their star comes out with no cutscene here */

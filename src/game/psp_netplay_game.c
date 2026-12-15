@@ -946,6 +946,86 @@ static void np_w_log(const PspNpWorldEvent *e) {
     }
 }
 
+/* Events that did not fit in the transport's queue. sm64coopdx keeps every reliable packet in a list until the other side acknowledges it
+ * (packet_reliable.c, network_remember_reliable) instead of dropping it; here the transport's queue is a fixed ring, so an event that finds it
+ * full waits in this list and is handed over again every frame, in the order it was made. Like sm64coopdx, the list is forgotten when the link
+ * starts again (network_forget_all_reliable_from: the transport has just emptied its own queue too) and gives up on an event after a while
+ * (MAX_RESEND_ATTEMPTS); what matters of the area is sent again when the players meet (np_w_replay_step). */
+#define NP_W_OUTQ 32
+#define NP_W_OUTQ_FRAMES 300
+static PspNpWorldEvent sWOut[NP_W_OUTQ];
+static u16 sWOutAge[NP_W_OUTQ];
+static int sWOutN;
+static unsigned int sWOutEpoch;
+
+static int np_w_send_ready(void) {
+    if (psp_netplay_state() != PSP_NP_CONNECTED || psp_np_world_quiet() || sWOutEpoch != psp_np_world_epoch()) {
+        sWOutN = 0; /* (no link, or a new one: what was waiting belongs to the old one) */
+        sWOutEpoch = psp_np_world_epoch();
+        return psp_netplay_state() == PSP_NP_CONNECTED && !psp_np_world_quiet();
+    }
+    return 1;
+}
+
+static void np_w_send(const PspNpWorldEvent *e) {
+    if (!np_w_send_ready()) {
+        return;
+    }
+    if (sWOutN == 0 && psp_np_world_send(e)) {
+        return;
+    }
+    if (sWOutN < NP_W_OUTQ) { /* (behind the ones already waiting: the order is kept) */
+        sWOut[sWOutN] = *e;
+        sWOutAge[sWOutN++] = 0;
+    }
+}
+
+static void np_w_send_flush(void) {
+    int sent = 0, i, n = 0;
+    if (sWOutN == 0 || !np_w_send_ready()) {
+        return;
+    }
+    while (sent < sWOutN && psp_np_world_send(&sWOut[sent])) {
+        sent++;
+    }
+    for (i = sent; i < sWOutN; i++) {
+        if (++sWOutAge[i] <= NP_W_OUTQ_FRAMES) {
+            sWOut[n] = sWOut[i];
+            sWOutAge[n++] = sWOutAge[i];
+        }
+    }
+    sWOutN = n;
+}
+
+/* The world check. Every few seconds each console tells the other what its record of the area holds; the one that is missing something asks
+ * for the area again (RESYNC), and the other sends it as it does to a player that comes in, like sm64coopdx's area request (packet_area_request.c).
+ * The check compares what both consoles record the same way: what was picked up or destroyed (the record also keeps a few things only the console
+ * that made them keeps, so its full count differs between them). Like sm64coopdx's debug sync (packet_debug_sync.c), each entry is told by what
+ * it is (its kind and behavior), not by where: the same object can be logged a few units apart on each console. Older versions only send the
+ * full count; that is still sent where it always was, so both versions understand each other. */
+#define NP_W_DG_MARK 1 /* (coinValue of a DIGEST that also carries the check) */
+static int np_w_dg_counted(const PspNpWorldEvent *e) {
+    return (e->type == PSP_NP_EV_COIN || e->type == PSP_NP_EV_STAR || e->type == PSP_NP_EV_CAP || e->type == PSP_NP_EV_1UP || e->type == PSP_NP_EV_ITEM
+            || e->type == PSP_NP_EV_DEAD) && e->level == (uint8_t) sWLevel && e->area == (uint8_t) sWArea;
+}
+
+static u32 np_w_dg_sum(int *count) {
+    u32 sum = 0;
+    int i, n = 0;
+    for (i = 0; i < sWLogN; i++) {
+        if (np_w_dg_counted(&sWLog[i])) {
+            u32 h = (u32) sWLog[i].bhv * 0x9E3779B1u + (u32) sWLog[i].type * 0x85EBCA6Bu;
+            h ^= h >> 15;
+            h *= 0x2C1B3C6Du;
+            h ^= h >> 12;
+            sum += h; /* (a sum: the same entries in any order give the same value) */
+            n++;
+        }
+    }
+    *count = n;
+    return sum;
+}
+
 /* patch 319: the state of the area for a player that comes in, as sm64coopdx sends it (packet_level_macro.c, packet_level_spawn_info.c): every object of the
  * area's macro list and spawn list that was removed here (collected, killed, broken: the game marks it "do not respawn") goes by its index in that list, which
  * is the same on both consoles; a coin formation or a goomba triplet with some of its coins / goombas gone goes with its respawn bits. The other console
@@ -1150,6 +1230,7 @@ static void np_w_level_state_apply(const PspNpWorldEvent *e) {
  * takes, NP_W_REPLAY_STEP at most. A full queue is tried again on the next frame. */
 static void np_w_replay_step(void) {
     int n;
+    s16 coinMax;
     if (sWReplayAt < 0) {
         return;
     }
@@ -1181,15 +1262,16 @@ static void np_w_replay_step(void) {
     if (sLvlAt < sLvlN) {
         return;
     }
+    coinMax = -32768;
+    for (n = 0; n < sWLogN; n++) { /* (once per frame, not once per coin: it was up to 24 x 512 comparisons a frame) */
+        if (sWLog[n].type == PSP_NP_EV_COIN && sWLog[n].value > coinMax) {
+            coinMax = sWLog[n].value;
+        }
+    }
     for (n = 0; n < NP_W_REPLAY_STEP && sWReplayAt < sWLogN; n++) {
         PspNpWorldEvent r = sWLog[sWReplayAt];
-        if (r.type == PSP_NP_EV_COIN) { /* every coin of the replay carries the level's final count: the counter jumps to it at once, it does not climb */
-            int k;
-            for (k = 0; k < sWLogN; k++) {
-                if (sWLog[k].type == PSP_NP_EV_COIN && sWLog[k].value > r.value) {
-                    r.value = sWLog[k].value;
-                }
-            }
+        if (r.type == PSP_NP_EV_COIN && coinMax > r.value) { /* every coin of the replay carries the level's final count: the counter jumps to it at once, it does not climb */
+            r.value = coinMax;
         }
         r.type |= NP_W_REPLAY;
         if (!psp_np_world_send(&r)) {
@@ -1286,7 +1368,7 @@ void psp_np_world_collected(struct MarioState *m, struct Object *o, int type) {
         e.aux[0] = (s16) (o->parentObj->oHiddenStarTriggerCounter + 1); /* the star's red coin counter once this coin counts (its loop has not run yet) */
     }
     np_w_log(&e);
-    psp_np_world_send(&e);
+    np_w_send(&e);
 }
 
 
@@ -1830,7 +1912,7 @@ static void np_w_loot_step(void) {
             if (e.coinValue <= 1 || e.coinValue == NP_LOOT_MOVING) {
                 sDgCoinOut++;
             }
-            psp_np_world_send(&e);
+            np_w_send(&e);
         }
         sLootOut[i] = sLootOut[--sLootOutN];
     }
@@ -1870,7 +1952,7 @@ void psp_np_world_bowser_reward(const struct Object *reward, int isStar) {
     e.value = (s16) (isStar ? 1 : 0);
     e.pos[0] = (s16) reward->oPosX; e.pos[1] = (s16) reward->oPosY; e.pos[2] = (s16) reward->oPosZ;
     e.aux[0] = (s16) reward->oAngleVelYaw;
-    psp_np_world_send(&e);
+    np_w_send(&e);
 }
 
 /* The other console beat Bowser: what its copy of the key / grand star does starts from where that one is (this console's copy of Bowser is not where the
@@ -2484,7 +2566,7 @@ static void np_w_brk_track(void) {
             }
             e.pos[0] = sBrk[i].pos[0]; e.pos[1] = sBrk[i].pos[1]; e.pos[2] = sBrk[i].pos[2];
             np_w_log(&e);
-            psp_np_world_send(&e);
+            np_w_send(&e);
         }
     }
     for (i = 0; i < nc; i++) {
@@ -2538,7 +2620,7 @@ static void np_w_enemies_track(void) {
             e.bhv = sTrk[i].kind;
             e.pos[0] = sTrk[i].home[0]; e.pos[1] = sTrk[i].home[1]; e.pos[2] = sTrk[i].home[2];
             np_w_log(&e);
-            psp_np_world_send(&e);
+            np_w_send(&e);
         }
     }
     for (i = 0; i < nc; i++) {
@@ -2628,7 +2710,7 @@ void psp_np_world_chomp_freed(struct Object *chomp) {
     e.pos[1] = (s16) chomp->oHomeY;
     e.pos[2] = (s16) chomp->oHomeZ;
     np_w_log(&e); /* (told again to a player that comes in later: its chomp is gone and the gate broken) */
-    psp_np_world_send(&e);
+    np_w_send(&e);
 }
 
 static int np_w_chomp_freed(const PspNpWorldEvent *e) {
@@ -2704,7 +2786,7 @@ void psp_np_world_signal_ex(const struct Object *o, int sig, int value, int extr
     if (sig == PSP_NP_SIG_UKIKI_HAT || sig == PSP_NP_SIG_BOWSER_PLAT) {
         np_w_log(&e); /* (a player that comes in later sees the cap on the ukiki too) */
     }
-    psp_np_world_send(&e);
+    np_w_send(&e);
 }
 
 /* The puzzle chests (Jolly Roger Bay, its sunken ship, Dire, Dire Docks), as sm64coopdx: the console whose player opens a chest decides whether it is the
@@ -2744,7 +2826,7 @@ void psp_np_world_chests(const struct Object *maker, int sound) {
     e.pos[1] = (s16) maker->oPosY;
     e.pos[2] = (s16) maker->oPosZ;
     e.aux[0] = (int16_t) sound;
-    psp_np_world_send(&e);
+    np_w_send(&e);
     /* (a player that comes into the area later gets the puzzle as it is now, with no sound: the record keeps only the latest one of this maker) */
     e.aux[0] = 0;
     for (i = 0; i < sWLogN; i++) {
@@ -2775,7 +2857,7 @@ void psp_np_world_nle_star(const struct Object *star) {
     e.pos[0] = (s16) gMarioObject->oPosX;
     e.pos[1] = (s16) (gMarioObject->oPosY + 250.0f);
     e.pos[2] = (s16) gMarioObject->oPosZ;
-    psp_np_world_send(&e);
+    np_w_send(&e);
 }
 
 /* the object of that behavior whose home is nearest to pos (within dist) */
@@ -3047,7 +3129,7 @@ static void np_w_triggers_track(void) {
                     if (kind == NP_W_TRG_WATER || kind == NP_W_TRG_THI) {
                         np_w_log(&e);
                     }
-                    psp_np_world_send(&e);
+                    np_w_send(&e);
                 }
                 sTrgSeen[j].last = (s16) obj->oAction;
             }
@@ -3080,7 +3162,7 @@ void psp_np_world_star(struct Object *parent, struct Object *star, int type) {
     e.bhv = (s32) star->oBehParams;
     e.pos[0] = (s16) star->oPosX; e.pos[1] = (s16) star->oPosY; e.pos[2] = (s16) star->oPosZ;
     e.aux[0] = (s16) star->oHomeX; e.aux[1] = (s16) star->oHomeY; e.aux[2] = (s16) star->oHomeZ;
-    psp_np_world_send(&e);
+    np_w_send(&e);
 }
 
 static void np_w_spawn_star(const PspNpWorldEvent *e) {
@@ -4556,6 +4638,8 @@ static struct Object *np_p_find(uint8_t kind, uint8_t ord) {
  * other one has more, something was lost on the way (a full queue, an event that waited too long for its object) and it is asked to send its record again
  * (the replay is harmless for what is already done). */
 static int sDigestT, sResyncN;
+static int sDgPrevValid, sDgPrevPeerN, sDgPrevOwnN; /* the previous world check that did not match (see PSP_NP_EV_DIGEST) */
+static u32 sDgPrevPeer, sDgPrevOwn;
 
 void psp_np_world_frame(int peerKnown, int peerLevel, int peerArea, int isHost) {
     PspNpWorldEvent e;
@@ -4564,6 +4648,7 @@ void psp_np_world_frame(int peerKnown, int peerLevel, int peerArea, int isHost) 
     sPeerNowKnown = peerKnown;
     sPeerNowLevel = peerLevel;
     sPeerNowArea = peerArea;
+    np_w_send_flush(); /* (the events that found the transport's queue full, first: they are older than this frame's) */
     {
         const u32 ra = psp_np_game_remote_action();
         if (np_remote_alive() && (ra == ACT_READING_NPC_DIALOG || ra == ACT_WAITING_FOR_DIALOG || ra == ACT_READING_AUTOMATIC_DIALOG)) {
@@ -4590,7 +4675,7 @@ void psp_np_world_frame(int peerKnown, int peerLevel, int peerArea, int isHost) 
         sWLogN = sWPendN = sWAge = 0;
         sWAreaFrames = 0;
         sWReplayAt = -1;
-        sDigestT = sResyncN = 0;
+        sDigestT = sResyncN = sDgPrevValid = 0;
 #if PSP_NETPLAY_ENEMIES
         {
             uint8_t stale[PSP_NP_OBJ_BYTES]; /* (states of enemies and platforms that were sent for the area this console has just left) */
@@ -4640,8 +4725,16 @@ void psp_np_world_frame(int peerKnown, int peerLevel, int peerArea, int isHost) 
         e.type = PSP_NP_EV_DIGEST;
         e.level = (uint8_t) sWLevel;
         e.area = (uint8_t) sWArea;
-        e.value = (s16) sWLogN;
-        psp_np_world_send(&e);
+        e.value = (s16) sWLogN; /* (the full count: what older versions compare) */
+        if (sWLogN < NP_W_LOG) { /* (a full record has dropped entries, differently on each console: nothing to compare then) */
+            int cnt;
+            const u32 sum = np_w_dg_sum(&cnt);
+            e.coinValue = NP_W_DG_MARK;
+            e.aux[0] = (s16) (sum & 0xFFFF);
+            e.aux[1] = (s16) (sum >> 16);
+            e.aux[2] = (s16) cnt;
+        }
+        psp_np_world_send(&e); /* (not kept waiting: the next one comes in 10 s) */
     }
     if (sWAge >= 2) {
         np_w_triggers_track();
@@ -4702,13 +4795,31 @@ void psp_np_world_frame(int peerKnown, int peerLevel, int peerArea, int isHost) 
             continue;
         }
         if (e.type == PSP_NP_EV_DIGEST) {
-            if (e.value > sWLogN && sResyncN < 3) {
+            int ask;
+            if (e.coinValue == NP_W_DG_MARK) {
+                /* Asked only when the other console's check and this one's differ and neither changed since the previous check (10 s): events
+                 * still on their way would otherwise look like a difference. Both consoles check, so each one gets what it lacks. */
+                int cnt;
+                const u32 sum = np_w_dg_sum(&cnt);
+                const u32 peerSum = (u32) (u16) e.aux[0] | ((u32) (u16) e.aux[1] << 16);
+                const int same = (peerSum == sum && e.aux[2] == cnt);
+                ask = !same && sDgPrevValid && sWLogN < NP_W_LOG && peerSum == sDgPrevPeer && e.aux[2] == sDgPrevPeerN && sum == sDgPrevOwn
+                      && cnt == sDgPrevOwnN;
+                sDgPrevValid = !same;
+                sDgPrevPeer = peerSum;
+                sDgPrevPeerN = e.aux[2];
+                sDgPrevOwn = sum;
+                sDgPrevOwnN = cnt;
+            } else {
+                ask = e.value > sWLogN; /* (an older version: only its count) */
+            }
+            if (ask && sResyncN < 3) {
                 sResyncN++;
                 memset(&e, 0, sizeof(e));
                 e.type = PSP_NP_EV_RESYNC;
                 e.level = (uint8_t) sWLevel;
                 e.area = (uint8_t) sWArea;
-                psp_np_world_send(&e);
+                np_w_send(&e);
             }
             continue;
         }
