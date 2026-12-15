@@ -52,6 +52,7 @@
 #include <pspiofilemgr.h>
 #include <time.h>
 #include "psp_me.h"
+#include "gfx/psp_texpack.h"
 #define MODULE_NAME "SM64 for PSP"
 #ifndef SRC_VER
 #define SRC_VER "UNKNOWN"
@@ -218,6 +219,7 @@ static int psp_power_callback(UNUSED int unknown, int flags, UNUSED void *common
     }
     if (flags & (PSP_POWER_CB_RESUME_COMPLETE | PSP_POWER_CB_RESUMING)) {
         gfx_scegu_power_event(0);
+        psp_texpack_power_event(0);
         psp_plog("  video resumed");
         psp_plog_resumed(); /* (also here: if RESUME_COMPLETE never came, the samples and the file would still happen) */
     }

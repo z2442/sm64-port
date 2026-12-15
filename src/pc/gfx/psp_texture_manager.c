@@ -142,6 +142,41 @@ int gfx_vram_space_available(void) {
     return (psp_tex_buffer_max - psp_tex_buffer) > (32 * 1024);
 }
 
+unsigned int texman_space_left(void) {
+    return psp_tex_buffer_max > psp_tex_buffer ? (unsigned int) ((char *) psp_tex_buffer_max - (char *) psp_tex_buffer) : 0;
+}
+
+static unsigned int next_pow2(unsigned int v) {
+    v--;
+    v |= v >> 1;
+    v |= v >> 2;
+    v |= v >> 4;
+    v |= v >> 8;
+    v |= v >> 16;
+    return v + 1;
+}
+
+void texman_upload_dims(int width, int height, unsigned int type, int *out_width, int *out_height) {
+    unsigned int w = next_pow2((unsigned int) width), h = next_pow2((unsigned int) height);
+    if (w != (unsigned int) width || h != (unsigned int) height) {
+        /* not a power of two: gfx_scegu_upload_texture resamples it in a 256x256 RGBA32 scratch buffer, halving the longer side
+         * until it fits there (only an oversized texture from a texture pack can need it) */
+        const unsigned int bpp = getMemorySize(1, 1, type) ? getMemorySize(1, 1, type) : 4;
+        while (w * h * bpp > 256u * 256u * 4u) {
+            if (w >= h) w >>= 1;
+            else h >>= 1;
+        }
+    }
+    *out_width = (int) w;
+    *out_height = (int) h;
+}
+
+unsigned int texman_upload_bytes(int width, int height, unsigned int type) {
+    int w, h;
+    texman_upload_dims(width, height, type, &w, &h);
+    return (getMemorySize(w, h, type) + TEX_ALIGNMENT - 1) & ~(TEX_ALIGNMENT - 1);
+}
+
 unsigned char *texman_get_tex_data(unsigned int num) {
     return textures[num].location;
 }
@@ -152,6 +187,13 @@ unsigned char texman_get_tex_type(unsigned int num) {
 
 struct PSP_Texture *texman_reserve_memory(int width, int height, unsigned int type) {
     int tex_size = getMemorySize(width, height, type);
+    if ((char *) psp_tex_buffer + tex_size > (char *) psp_tex_buffer_max) {
+        /* Safety net: gfx_pc.c makes room before every upload (gfx_psp_make_texture_room), so this should not happen. Before, a texture
+         * that did not fit was written past the end of the store: past the end of the VRAM, which on a PSP wraps around onto the color
+         * buffers. If it ever happens, the texture goes at the start of the store instead (it can overwrite another texture for a
+         * moment, but nothing outside the store). */
+        textures[psp_tex_number].location = psp_tex_buffer = psp_tex_buffer_start;
+    }
     psp_tex_buffer =
         (void *) ((((unsigned int) psp_tex_buffer + tex_size + TEX_ALIGNMENT - 1) / TEX_ALIGNMENT)
                   * TEX_ALIGNMENT);

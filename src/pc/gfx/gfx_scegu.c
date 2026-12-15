@@ -722,6 +722,8 @@ static inline int nextpow2(int v) {
     v |= v >> 1;
     v |= v >> 2;
     v |= v >> 4;
+    v |= v >> 8; /* (without these two, a side over 256 came out wrong: 257 gave 511, 600 gave 767) */
+    v |= v >> 16;
     v++;
     return v;
 }
@@ -773,7 +775,7 @@ static void gfx_scegu_resample_32bit(const unsigned int *in, int inwidth, int in
     for (i = 0; i < outheight; i++, out += outwidth) {
         inrow = in + inwidth * (i * inheight / outheight);
         frac = fracstep >> 1;
-        for (j = 0; j < outwidth; j += 4) {
+        for (j = 0; j + 4 <= outwidth; j += 4) {
             out[j] = inrow[frac >> 16];
             frac += fracstep;
             out[j + 1] = inrow[frac >> 16];
@@ -781,6 +783,10 @@ static void gfx_scegu_resample_32bit(const unsigned int *in, int inwidth, int in
             out[j + 2] = inrow[frac >> 16];
             frac += fracstep;
             out[j + 3] = inrow[frac >> 16];
+            frac += fracstep;
+        }
+        for (; j < outwidth; j++) { /* (a width of 1 or 2: before, 4 texels were always written, past the end of the row) */
+            out[j] = inrow[frac >> 16];
             frac += fracstep;
         }
     }
@@ -795,7 +801,7 @@ static void gfx_scegu_resample_16bit(const unsigned short *in, int inwidth, int 
     for (i = 0; i < outheight; i++, out += outwidth) {
         inrow = in + inwidth * (i * inheight / outheight);
         frac = fracstep >> 1;
-        for (j = 0; j < outwidth; j += 4) {
+        for (j = 0; j + 4 <= outwidth; j += 4) {
             out[j] = inrow[frac >> 16];
             frac += fracstep;
             out[j + 1] = inrow[frac >> 16];
@@ -803,6 +809,10 @@ static void gfx_scegu_resample_16bit(const unsigned short *in, int inwidth, int 
             out[j + 2] = inrow[frac >> 16];
             frac += fracstep;
             out[j + 3] = inrow[frac >> 16];
+            frac += fracstep;
+        }
+        for (; j < outwidth; j++) { /* (a width of 1 or 2: before, 4 texels were always written, past the end of the row) */
+            out[j] = inrow[frac >> 16];
             frac += fracstep;
         }
     }
@@ -817,7 +827,7 @@ static void gfx_scegu_resample_8bit(const unsigned char *in, int inwidth, int in
     for (i = 0; i < outheight; i++, out += outwidth) {
         inrow = in + inwidth * (i * inheight / outheight);
         frac = fracstep >> 1;
-        for (j = 0; j < outwidth; j += 4) {
+        for (j = 0; j + 4 <= outwidth; j += 4) {
             out[j] = inrow[frac >> 16];
             frac += fracstep;
             out[j + 1] = inrow[frac >> 16];
@@ -827,6 +837,10 @@ static void gfx_scegu_resample_8bit(const unsigned char *in, int inwidth, int in
             out[j + 3] = inrow[frac >> 16];
             frac += fracstep;
         }
+        for (; j < outwidth; j++) { /* (a width of 1 or 2: before, 4 texels were always written, past the end of the row) */
+            out[j] = inrow[frac >> 16];
+            frac += fracstep;
+        }
     }
 }
 
@@ -834,17 +848,16 @@ static void gfx_scegu_upload_texture(const uint8_t *rgba32_buf, int width, int h
     if (ispow2(width) && ispow2(height)) {
         texman_upload_swizzle(width, height, type, (void *) rgba32_buf);
     } else {
-        int scaled_width = nextpow2(width);
-        int scaled_height = nextpow2(height);
-
-        if ((size_t) scaled_width * (size_t) scaled_height * 4u > sizeof(scaled)) {
-            return; /* does not fit the scratch buffer (never happens with N64 textures): the texture is skipped instead of overflowing the buffer */
-        }
+        int scaled_width, scaled_height;
+        /* The power-of-two size, shrunk to the scratch buffer if it would not fit there (never with N64 textures). Before, such a
+         * texture was skipped: its texture slot was left with whatever the VRAM held. gfx_pc.c makes room for this same size
+         * (texman_upload_bytes uses this rule too). */
+        texman_upload_dims(width, height, type, &scaled_width, &scaled_height);
 
         if (type == GU_PSM_8888) {
             gfx_scegu_resample_32bit((const unsigned int *) rgba32_buf, width, height, (void *) scaled, scaled_width, scaled_height);
             texman_upload_swizzle(scaled_width, scaled_height, type, (void *) scaled);
-        } else if (type == GU_PSM_5551) {
+        } else if (type == GU_PSM_5551 || type == GU_PSM_4444 || type == GU_PSM_5650) {
             gfx_scegu_resample_16bit((const unsigned short *) rgba32_buf, width, height, (void *) scaled, scaled_width, scaled_height);
             texman_upload_swizzle(scaled_width, scaled_height, type, (void *) scaled);
         } else {

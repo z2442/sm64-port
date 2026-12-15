@@ -4,7 +4,9 @@
 The PSP version reads the PNGs of a PC pack as they are (put the pack in texpacks/<name>/ next to the EBOOT), and resizes each one
 when it is first used, to a power-of-two multiple of the original texture's size (at most 4 times and 128 texels each way). This
 tool does that resize beforehand on the computer, keeping the names and folders, so the PSP has less to read and decode. PNGs it
-does not know (not a texture of the game) are copied as they are.
+does not know (not a texture of the game) are copied as they are. It is not needed: from the second time a texture is used, the PSP
+reads it already resized from the pack's own disk cache (psp_cache.idx / psp_cache.bin, made by itself), so this only saves Memory
+Stick space and makes the very first load a bit shorter.
 
 Needs Pillow (pip install pillow). Run it from the folder with the Makefile, after extracting the assets (they give each texture's
 original size):

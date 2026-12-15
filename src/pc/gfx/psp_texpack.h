@@ -18,4 +18,8 @@ int psp_texpack_frame(void);
 int psp_texpack_get(const uint8_t *addr, uint32_t size, uint32_t ow, uint32_t oh,
                     const uint8_t **buf, uint32_t *w, uint32_t *h, unsigned int *type);
 
+/* Called by the power callback (pc_main.c): after a sleep or the PSP Go's Pause Game, the pack's disk cache files are opened again
+ * (at the start of the next frame) instead of using the files opened before. */
+void psp_texpack_power_event(int suspending);
+
 #endif

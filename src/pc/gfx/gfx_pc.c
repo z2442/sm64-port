@@ -43,7 +43,8 @@
 #define SCALE_8_5(VAL_) ((((VAL_) + 4) * 0x1F) / 0xFF)
 #define SCALE_4_8(VAL_) ((VAL_) * 0x11)
 #define SCALE_8_4(VAL_) ((VAL_) / 0x11)
-#define SCALE_3_8(VAL_) ((VAL_) * 0x24)
+/* 3 to 8 bits as the N64 expands it (7 -> 255). It was VAL * 0x24, which gives 252 for 7: IA4 white was not white. */
+#define SCALE_3_8(VAL_) (((VAL_) << 5) | ((VAL_) << 2) | ((VAL_) >> 1))
 #define SCALE_8_3(VAL_) ((VAL_) / 0x24)
 
 #define SCREEN_WIDTH 320
@@ -126,7 +127,10 @@ struct TextureHashmapNode {
     uint32_t texture_id;
     uint8_t cms, cmt;
 #if defined(TARGET_PSP)
-    uint8_t mirror_s, mirror_t;
+    uint8_t mirror_s, mirror_t; /* the mirrors baked into the uploaded texture (gfx_upload_texture) */
+    uint8_t mirror_req; /* the mirrors the tile asked for (bit 0: s, bit 1: t): this is what the cache looks up. Before, the lookup compared the
+                         * tile's mirrors with the baked ones, and a texture too big to bake its mirrors into never matched: it was uploaded
+                         * again (into new texture memory) every time it was used. */
     uint8_t pack_shift_s, pack_shift_t; /* texture pack: the replacement is 1 << shift times the original's size (0: the original) */
 #endif
     bool linear_filter;
@@ -297,7 +301,7 @@ static struct GfxRenderingAPI *gfx_rapi;
 static uint8_t psp_texture_stage_buf[256 * 256 * 4] __attribute__((aligned(16)));
 
 static const uint8_t *gfx_prepare_psp_texture_for_upload(const uint8_t *src, uint32_t width, uint32_t height, unsigned int type, bool mirror_s, bool mirror_t, uint32_t *upload_width, uint32_t *upload_height, bool *applied_mirror_s, bool *applied_mirror_t) {
-    const size_t bytes_per_pixel = type == GU_PSM_5551 ? 2 : 4;
+    const size_t bytes_per_pixel = type == GU_PSM_8888 ? 4 : 2; /* (5551 and 4444 are 16-bit) */
     const uint32_t source_x_offset = mirror_s ? width : 0;
     const uint32_t source_y_offset = mirror_t ? height : 0;
 
@@ -351,6 +355,10 @@ static const uint8_t *gfx_prepare_psp_texture_for_upload(const uint8_t *src, uin
     return psp_texture_stage_buf;
 }
 
+static void gfx_psp_make_texture_room(int tile, uint32_t bytes);
+extern unsigned int texman_upload_bytes(int width, int height, unsigned int type);
+extern unsigned int texman_space_left(void);
+
 static void gfx_upload_texture(int tile, const uint8_t *buf, uint32_t width, uint32_t height, unsigned int type) {
     const bool mirror_s = (rdp.texture_tile.cms & G_TX_MIRROR) != 0;
     const bool mirror_t = (rdp.texture_tile.cmt & G_TX_MIRROR) != 0;
@@ -360,6 +368,7 @@ static void gfx_upload_texture(int tile, const uint8_t *buf, uint32_t width, uin
     bool applied_mirror_t = false;
     const uint8_t *upload_buf = gfx_prepare_psp_texture_for_upload(buf, width, height, type, mirror_s, mirror_t, &upload_width, &upload_height, &applied_mirror_s, &applied_mirror_t);
 
+    gfx_psp_make_texture_room(tile, texman_upload_bytes((int) upload_width, (int) upload_height, type));
     rendering_state.textures[tile]->mirror_s = applied_mirror_s;
     rendering_state.textures[tile]->mirror_t = applied_mirror_t;
 
@@ -1122,11 +1131,9 @@ static struct TextureHashmapNode *gfx_texture_cache_peek(const uint8_t *orig_add
     size_t hash = (uintptr_t)orig_addr;
     hash = (hash >> 5) & 0x3ff;
     struct TextureHashmapNode *node = gfx_texture_cache.hashmap[hash];
-    const uint8_t mirror_s = (rdp.texture_tile.cms & G_TX_MIRROR) != 0;
-    const uint8_t mirror_t = (rdp.texture_tile.cmt & G_TX_MIRROR) != 0;
+    const uint8_t mirror_req = ((rdp.texture_tile.cms & G_TX_MIRROR) != 0) | (((rdp.texture_tile.cmt & G_TX_MIRROR) != 0) << 1);
     while (node != NULL && node - gfx_texture_cache.pool < (int)gfx_texture_cache.pool_pos) {
-        if (node->texture_addr == orig_addr && node->fmt == fmt && node->siz == siz &&
-            node->mirror_s == mirror_s && node->mirror_t == mirror_t) {
+        if (node->texture_addr == orig_addr && node->fmt == fmt && node->siz == siz && node->mirror_req == mirror_req) {
             return node;
         }
         node = node->next;
@@ -1155,11 +1162,12 @@ static bool gfx_texture_cache_lookup(int tile, struct TextureHashmapNode **n, co
 #if defined(TARGET_PSP)
     const uint8_t mirror_s = (rdp.texture_tile.cms & G_TX_MIRROR) != 0;
     const uint8_t mirror_t = (rdp.texture_tile.cmt & G_TX_MIRROR) != 0;
+    const uint8_t mirror_req = mirror_s | (mirror_t << 1);
 #endif
     while (*node != NULL && *node - gfx_texture_cache.pool < (int)gfx_texture_cache.pool_pos) {
         if ((*node)->texture_addr == orig_addr && (*node)->fmt == fmt && (*node)->siz == siz
 #if defined(TARGET_PSP)
-            && (*node)->mirror_s == mirror_s && (*node)->mirror_t == mirror_t
+            && (*node)->mirror_req == mirror_req
 #endif
         ) {
             gfx_rapi->select_texture(tile, (*node)->texture_id);
@@ -1173,6 +1181,8 @@ static bool gfx_texture_cache_lookup(int tile, struct TextureHashmapNode **n, co
         gfx_scegu_sync_all(); /* the GE might still be reading textures that the new ones are going to overwrite */
         texman_clear();
         sPcTexClr++;
+        rdp.textures_changed[tile ^ 1] = true; /* the other tile's texture is gone too: it is imported again when it is next used
+                                                * (before, its node was reused for another texture and drawn with it) */
 
         // Pool is full. We just invalidate everything and start over.
         gfx_texture_cache.pool_pos = 0;
@@ -1189,6 +1199,7 @@ static bool gfx_texture_cache_lookup(int tile, struct TextureHashmapNode **n, co
         gfx_scegu_sync_all();
         texman_clear();
         sPcTexClr++;
+        rdp.textures_changed[tile ^ 1] = true;
 #endif
         gfx_texture_cache.pool_pos = 0;
         memset(gfx_texture_cache.pool, 0, sizeof(gfx_texture_cache.pool));
@@ -1209,6 +1220,7 @@ static bool gfx_texture_cache_lookup(int tile, struct TextureHashmapNode **n, co
 #if defined(TARGET_PSP)
     (*node)->mirror_s = mirror_s;
     (*node)->mirror_t = mirror_t;
+    (*node)->mirror_req = mirror_req;
     (*node)->pack_shift_s = 0;
     (*node)->pack_shift_t = 0;
 #endif
@@ -1267,6 +1279,22 @@ static void import_texture_ia4(int tile) {
 }
 
 static void import_texture_ia8(int tile) {
+#if defined(TARGET_PSP)
+    /* IA8 is 4-bit intensity + 4-bit alpha: GU_PSM_4444 holds it exactly (the GE expands 4 bits as v * 0x11, the same as SCALE_4_8)
+     * in half the texture memory of RGBA32. */
+    uint16_t rgba16_buf[4096] __attribute__ ((aligned(4)));
+
+    for (uint32_t i = 0; i < rdp.loaded_texture[tile].size_bytes; i++) {
+        const uint16_t intensity = rdp.loaded_texture[tile].addr[i] >> 4;
+        const uint16_t alpha = rdp.loaded_texture[tile].addr[i] & 0xf;
+        rgba16_buf[i] = (alpha << 12) | (intensity << 8) | (intensity << 4) | intensity;
+    }
+
+    uint32_t width = rdp.texture_tile.line_size_bytes;
+    uint32_t height = rdp.loaded_texture[tile].size_bytes / rdp.texture_tile.line_size_bytes;
+
+    gfx_upload_texture(tile, (const uint8_t *) rgba16_buf, width, height, GU_PSM_4444);
+#else
     uint8_t rgba32_buf[16384]__attribute__ ((aligned(4)));
     
     for (uint32_t i = 0; i < rdp.loaded_texture[tile].size_bytes; i++) {
@@ -1285,6 +1313,7 @@ static void import_texture_ia8(int tile) {
     uint32_t height = rdp.loaded_texture[tile].size_bytes / rdp.texture_tile.line_size_bytes;
     
     gfx_upload_texture(tile, rgba32_buf, width, height, GU_PSM_8888);
+#endif
 }
 
 static void import_texture_ia16(int tile) {
@@ -1309,6 +1338,21 @@ static void import_texture_ia16(int tile) {
 }
 
 static void import_texture_i4(int tile) {
+#if defined(TARGET_PSP)
+    /* 4-bit intensity: exact in GU_PSM_4444 (alpha 15 = 255, as before), half the texture memory of RGBA32 */
+    uint16_t rgba16_buf[8192] __attribute__ ((aligned(4)));
+
+    for (uint32_t i = 0; i < rdp.loaded_texture[tile].size_bytes * 2; i++) {
+        const uint8_t byte = rdp.loaded_texture[tile].addr[i / 2];
+        const uint16_t intensity = (byte >> (4 - (i % 2) * 4)) & 0xf;
+        rgba16_buf[i] = 0xf000 | (intensity << 8) | (intensity << 4) | intensity;
+    }
+
+    uint32_t width = rdp.texture_tile.line_size_bytes * 2;
+    uint32_t height = rdp.loaded_texture[tile].size_bytes / rdp.texture_tile.line_size_bytes;
+
+    gfx_upload_texture(tile, (const uint8_t *) rgba16_buf, width, height, GU_PSM_4444);
+#else
     uint8_t rgba32_buf[32768];
 
     for (uint32_t i = 0; i < rdp.loaded_texture[tile].size_bytes * 2; i++) {
@@ -1328,6 +1372,7 @@ static void import_texture_i4(int tile) {
     uint32_t height = rdp.loaded_texture[tile].size_bytes / rdp.texture_tile.line_size_bytes;
 
     gfx_upload_texture(tile, rgba32_buf, width, height, GU_PSM_8888);
+#endif
 }
 
 static void import_texture_i8(int tile) {
@@ -1352,6 +1397,23 @@ static void import_texture_i8(int tile) {
 
 
 static void import_texture_ci4(int tile) {
+#if defined(TARGET_PSP)
+    /* The palette is RGBA16 (5551), so the texture is stored as GU_PSM_5551, the same conversion as import_texture_rgba16: exact, and
+     * half the texture memory of RGBA32. */
+    uint16_t rgba16_buf[8192] __attribute__ ((aligned(4)));
+
+    for (uint32_t i = 0; i < rdp.loaded_texture[tile].size_bytes * 2; i++) {
+        const uint8_t byte = rdp.loaded_texture[tile].addr[i / 2];
+        const uint8_t idx = (byte >> (4 - (i % 2) * 4)) & 0xf;
+        const uint16_t col16 = (rdp.palette[idx * 2] << 8) | rdp.palette[idx * 2 + 1]; // Big endian load
+        rgba16_buf[i] = ((col16 & 1) << 15) | (((col16 >> 1) & 0x1f) << 10) | (((col16 >> 6) & 0x1f) << 5) | (col16 >> 11);
+    }
+
+    uint32_t width = rdp.texture_tile.line_size_bytes * 2;
+    uint32_t height = rdp.loaded_texture[tile].size_bytes / rdp.texture_tile.line_size_bytes;
+
+    gfx_upload_texture(tile, (const uint8_t *) rgba16_buf, width, height, GU_PSM_5551);
+#else
     uint8_t rgba32_buf[32768];
     
     for (uint32_t i = 0; i < rdp.loaded_texture[tile].size_bytes * 2; i++) {
@@ -1372,9 +1434,26 @@ static void import_texture_ci4(int tile) {
     uint32_t height = rdp.loaded_texture[tile].size_bytes / rdp.texture_tile.line_size_bytes;
     
     gfx_upload_texture(tile, rgba32_buf, width, height, GU_PSM_8888);
+#endif
 }
 
 static void import_texture_ci8(int tile) {
+#if defined(TARGET_PSP)
+    /* The palette is RGBA16 (5551), so the texture is stored as GU_PSM_5551, the same conversion as import_texture_rgba16: exact, and
+     * half the texture memory of RGBA32. */
+    uint16_t rgba16_buf[4096] __attribute__ ((aligned(4)));
+
+    for (uint32_t i = 0; i < rdp.loaded_texture[tile].size_bytes; i++) {
+        const uint8_t idx = rdp.loaded_texture[tile].addr[i];
+        const uint16_t col16 = (rdp.palette[idx * 2] << 8) | rdp.palette[idx * 2 + 1]; // Big endian load
+        rgba16_buf[i] = ((col16 & 1) << 15) | (((col16 >> 1) & 0x1f) << 10) | (((col16 >> 6) & 0x1f) << 5) | (col16 >> 11);
+    }
+
+    uint32_t width = rdp.texture_tile.line_size_bytes;
+    uint32_t height = rdp.loaded_texture[tile].size_bytes / rdp.texture_tile.line_size_bytes;
+
+    gfx_upload_texture(tile, (const uint8_t *) rgba16_buf, width, height, GU_PSM_5551);
+#else
     uint8_t rgba32_buf[16384];
     
     for (uint32_t i = 0; i < rdp.loaded_texture[tile].size_bytes; i++) {
@@ -1394,6 +1473,7 @@ static void import_texture_ci8(int tile) {
     uint32_t height = rdp.loaded_texture[tile].size_bytes / rdp.texture_tile.line_size_bytes;
     
     gfx_upload_texture(tile, rgba32_buf, width, height, GU_PSM_8888);
+#endif
 }
 
 #if defined(TARGET_PSP)
@@ -1401,6 +1481,33 @@ static void import_texture_ci8(int tile) {
 /* Texture packs (psp_texpack.c): if the pack has a replacement for this texture, it is uploaded instead of the original. Its size must be the
  * same power-of-two multiple of the original's in both directions; the 3D triangles use coordinates relative to the texture's size, so they
  * need nothing else, and the 2D rectangles (texts, the HUD) are scaled by pack_shift_s/t. */
+/* Makes sure the texture about to be uploaded for this tile fits in the texture store. gfx_texture_cache_lookup only restarts the store
+ * when less than 32 KB are left, but a texture can need more: up to 64 KB for a 128x128 replacement from a texture pack, 4 times that
+ * with its mirrors baked in (and 32 KB / 128 KB for the biggest N64 textures). That texture was written past the end of the store,
+ * and so past the end of the VRAM, which on a PSP wraps around onto the color buffers (random garbage in textures and on screen, more
+ * often with a texture pack, which doubles how much texture memory a level uses). Now the store is restarted first, and this tile's
+ * cache node (already filled in by the lookup) is kept as the first node of the new cache, with a new texture slot. */
+static void gfx_psp_make_texture_room(int tile, uint32_t bytes) {
+    struct TextureHashmapNode keep, *n;
+    if (texman_space_left() >= bytes) {
+        return;
+    }
+    keep = *rendering_state.textures[tile];
+    gfx_scegu_sync_all(); /* the GE might still be reading textures that are going to be overwritten */
+    texman_clear();
+    sPcTexClr++;
+    memset(gfx_texture_cache.pool, 0, sizeof(gfx_texture_cache.pool));
+    memset(gfx_texture_cache.hashmap, 0, sizeof(gfx_texture_cache.hashmap));
+    gfx_texture_cache.pool_pos = 0;
+    n = &gfx_texture_cache.pool[gfx_texture_cache.pool_pos++];
+    *n = keep;
+    n->next = NULL;
+    n->texture_id = gfx_rapi->new_texture();
+    gfx_texture_cache.hashmap[((uintptr_t) keep.texture_addr >> 5) & 0x3ff] = n;
+    rendering_state.textures[tile] = n;
+    rdp.textures_changed[tile ^ 1] = true; /* the other tile's texture is gone too: imported again when it is next used */
+}
+
 /* Drops every texture already made (another texture pack was chosen: they are made again, with or without it). Only at the start of
  * gfx_run, before anything of the frame is drawn (psp_texpack_frame). */
 static void gfx_psp_clear_texture_cache(void) {

@@ -36,6 +36,13 @@ note: texture will be bound
 unsigned int texman_create(void);
 void texman_clear(void);
 int gfx_vram_space_available(void);
+/* Bytes still free in the texture store (what one more texture can take, alignment included). */
+unsigned int texman_space_left(void);
+/* The size a texture really has in the store once gfx_scegu_upload_texture has made it a power of two each way (and shrunk it to
+ * its 256x256 scratch buffer if it would not fit there), in bytes. gfx_pc.c uses it to make room BEFORE the upload. */
+unsigned int texman_upload_bytes(int width, int height, unsigned int type);
+/* The power-of-two size gfx_scegu_upload_texture uploads a width x height texture at (the same rule as texman_upload_bytes). */
+void texman_upload_dims(int width, int height, unsigned int type, int *out_width, int *out_height);
 unsigned char *texman_get_tex_data(unsigned int num);
 struct PSP_Texture *texman_reserve_memory(int width, int height, unsigned int type);
 void texman_upload_swizzle(int width, int height, unsigned int type, const void *buffer);
