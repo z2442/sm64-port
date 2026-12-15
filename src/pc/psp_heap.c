@@ -10,7 +10,8 @@
 #include <errno.h>
 #include <stddef.h>
 
-#define PSP_HEAP_ARENA_SIZE (512 * 1024)
+/* 256 KB (it was 512 KB): the most measured in use was ~72 KB (texture pack loaded, every course and menu tested) */
+#define PSP_HEAP_ARENA_SIZE (256 * 1024)
 
 static char sPspHeapArena[PSP_HEAP_ARENA_SIZE] __attribute__((aligned(64)));
 static size_t sPspHeapUsed;

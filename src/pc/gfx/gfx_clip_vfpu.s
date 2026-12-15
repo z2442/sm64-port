@@ -114,26 +114,30 @@ gfx_clip_to_hyperplane_vfpu:
 	bvt     0, .Lfinished_vertex
 	nop
 
-	/* b was inside, a is outside: emit only the intersection. */
-	vsub.q  C030, C310, C210
+	/* b was inside, a is outside: emit only the intersection.
+	 * It is computed from the outside vertex (a), the same as the case above computes it from b: the neighbouring triangle walks
+	 * this edge the other way round, and with the same end and the same operations both get bit-identical points (before, each
+	 * one started from its own previous vertex, the points differed in the last bits and a 1-pixel crack could open between them,
+	 * worst at the near plane, where w is small). */
+	vsub.q  C030, C210, C310
 	vdot.q  S703, C030, C000
 	vrcp.s  S703, S703
-	vmul.s  S703, S702, S703
+	vmul.s  S703, S701, S703
 
-	vsub.q  C100, C200, C300
-	vsub.q  C110, C210, C310
-	vsub.s  S120, S220, S320
-	vsub.s  S121, S221, S321
+	vsub.q  C100, C300, C200
+	vsub.q  C110, C310, C210
+	vsub.s  S120, S320, S220
+	vsub.s  S121, S321, S221
 
 	vscl.q  C100, C100, S703
 	vscl.q  C110, C110, S703
 	vmul.s  S120, S120, S703
 	vmul.s  S121, S121, S703
 
-	vadd.q  C100, C300, C100
-	vadd.q  C110, C310, C110
-	vadd.s  S120, S320, S120
-	vadd.s  S121, S321, S121
+	vadd.q  C100, C200, C100
+	vadd.q  C110, C210, C110
+	vadd.s  S120, S220, S120
+	vadd.s  S121, S221, S121
 
 	sv.q    C100, LOADED_VERTEX_MODEL_POS($a0)
 	sv.q    C110, LOADED_VERTEX_CLIP_POS($a0)
@@ -141,10 +145,16 @@ gfx_clip_to_hyperplane_vfpu:
 	sv.s    S121, LOADED_VERTEX_V($a0)
 	mfv     $t0, S703
 	mtc1    $t0, $f0
+	/* the color too, from a to b (swapped back below) */
+	or      $t8, $t4, $zero
+	or      $t4, $t3, $zero
 	b       .Linterpolate_color
-	nop
+	or      $t3, $t8, $zero
 
 .La_is_outside_after_intersection:
+	or      $t8, $t4, $zero
+	or      $t4, $t3, $zero
+	or      $t3, $t8, $zero
 	addiu   $v0, $v0, 1
 	addiu   $a0, $a0, LOADED_VERTEX_SIZE
 	b       .Lfinished_vertex

@@ -2692,6 +2692,49 @@ static void gfx_tri_core(struct LoadedVertex *v1, struct LoadedVertex *v2, struc
  * drawn without clipping, without LOD or 2-pass fog) went through all that code interleaved with clipping, the subdivision for
  * Peach/Bowser's LOD and the caps/Boo state. Same calculation, only the place of the code changes. */
 
+/* The GE interpolates vertex colors linearly in screen space (no perspective correction, like the N64's RDP), but CPU clipping
+ * and the fog split give the new vertices the color interpolated in clip space. A triangle that starts or stops being cut
+ * (it crosses a screen or scissor edge, or the fog start/end distance, as the camera moves) then changed its whole shading at once:
+ * a dark triangle turned bright next to its neighbors. The new vertices get the color that the uncut triangle has at that point
+ * on screen instead (screen-space barycentric weights), so cutting changes nothing. Cuts by the near/far planes keep the clip-space
+ * color, as on the N64 (only those are clipped there). */
+static __attribute__((noinline)) void gfx_clip_affine_colors(struct LoadedVertex **vs, size_t n, const struct LoadedVertex *a,
+                                                             const struct LoadedVertex *b, const struct LoadedVertex *c) {
+    if (!(a->_w > 0.0f && b->_w > 0.0f && c->_w > 0.0f)) {
+        return;
+    }
+    const float ia = 1.0f / a->_w, ib = 1.0f / b->_w, ic = 1.0f / c->_w;
+    const float ax = a->_x * ia, ay = a->_y * ia;
+    const float bx = b->_x * ib, by = b->_y * ib;
+    const float cx = c->_x * ic, cy = c->_y * ic;
+    const float den = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if (!(fabsf(den) > 1.0e-12f)) {
+        return;
+    }
+    const float rden = 1.0f / den;
+    for (size_t i = 0; i < n; i++) {
+        struct LoadedVertex *v = vs[i];
+        if (!(v->_w > 0.0f)) {
+            continue;
+        }
+        if ((v->_x == a->_x && v->_y == a->_y && v->_w == a->_w) || (v->_x == b->_x && v->_y == b->_y && v->_w == b->_w) ||
+            (v->_x == c->_x && v->_y == c->_y && v->_w == c->_w)) {
+            continue; /* an original vertex (copied by the clipper): its color is already exact */
+        }
+        const float iv = 1.0f / v->_w;
+        const float px = v->_x * iv - ax, py = v->_y * iv - ay;
+        float lb = (px * (cy - ay) - py * (cx - ax)) * rden;
+        float lc = ((bx - ax) * py - (by - ay) * px) * rden;
+        lb = lb < 0.0f ? 0.0f : (lb > 1.0f ? 1.0f : lb);
+        lc = lc < 0.0f ? 0.0f : (lc > 1.0f - lb ? 1.0f - lb : lc);
+        const float la = 1.0f - lb - lc;
+        v->color.r = (uint8_t)(la * a->color.r + lb * b->color.r + lc * c->color.r + 0.5f);
+        v->color.g = (uint8_t)(la * a->color.g + lb * b->color.g + lc * c->color.g + 0.5f);
+        v->color.b = (uint8_t)(la * a->color.b + lb * b->color.b + lc * c->color.b + 0.5f);
+        v->color.a = (uint8_t)(la * a->color.a + lb * b->color.a + lc * c->color.a + 0.5f);
+    }
+}
+
 /* CPU clipping: the clipped vertices go to these tables (static: a recursive call of gfx_tri_core only happens after
  * the parent call has finished using them, see the LOD subdivision). */
 #if defined(TARGET_PSP) && PSP_SCRATCH
@@ -2870,7 +2913,23 @@ static void gfx_fog_split_rec(struct LoadedVertex *a, struct LoadedVertex *b, st
         }
         if ((dc > 0.0f && dn < 0.0f) || (dc < 0.0f && dn > 0.0f)) {
             struct LoadedVertex *o = &cut[nc++];
-            gfx_clip_interpolate_vert(o, cur, nxt, dc / (dc - dn));
+            /* The neighbor that shares this edge walks it the other way: the cut point is always computed from the same end
+             * (the "smaller" vertex), so both get bit-identical points and no crack opens between them. */
+            const struct LoadedVertex *p0 = cur, *p1 = nxt;
+            float d0 = dc, d1 = dn;
+            if (nxt->_x < cur->_x || (nxt->_x == cur->_x && (nxt->_y < cur->_y || (nxt->_y == cur->_y && nxt->_w < cur->_w)))) {
+                p0 = nxt; p1 = cur; d0 = dn; d1 = dc;
+            }
+            const float t = d0 / (d0 - d1);
+            gfx_clip_interpolate_vert(o, p0, p1, t);
+            if (p0->_w > 0.0f && p1->_w > 0.0f) {
+                /* color as the GE interpolates it on the uncut triangle (screen space, see gfx_clip_affine_colors) */
+                const float sw = t * p1->_w / wp;
+                o->color.r = (uint8_t)(p0->color.r + (p1->color.r - p0->color.r) * sw + 0.5f);
+                o->color.g = (uint8_t)(p0->color.g + (p1->color.g - p0->color.g) * sw + 0.5f);
+                o->color.b = (uint8_t)(p0->color.b + (p1->color.b - p0->color.b) * sw + 0.5f);
+                o->color.a = (uint8_t)(p0->color.a + (p1->color.a - p0->color.a) * sw + 0.5f);
+            }
             o->_w = wp;
             o->w = a->w;
             o->clip_rej = 0;
@@ -3213,6 +3272,9 @@ static inline __attribute__((always_inline)) void gfx_tri_core_body(struct Loade
             return;
         }
         clipped_vertices = sTriClipPtrs;
+        if ((clip_test & (Z_POS | Z_NEG)) == 0) {
+            gfx_clip_affine_colors(sTriClipPtrs, clipped_vertices_num, v1, v2, v3);
+        }
     }
 
     if (PSP_GPU_PROF && gPspGpuProf && !sub) {

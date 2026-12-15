@@ -190,9 +190,11 @@ static uint32_t shader_broken[27] = {
     153094656  // Noise
 };
 
-/* 384 KB (it was 2 MB, then 768 KB): the biggest frame measured in every course, the castle, the Bowser fights and the ending used ~160 KB of it (the
- * vertices go to sVArena, not here). If a frame ever needs more, the list is closed and started again (gfx_scegu_list_restart), as it already was. */
-unsigned int __attribute__((aligned(64))) list[98304];
+/* 256 KB (it was 2 MB, then 768 KB, then 384 KB). Since the vertices go to sVArena, the biggest frame measured used ~81 KB of it (the
+ * Multiplayer menus on the file select; the courses ~21 KB, the in-game Options ~53 KB; also measured: title, pause menu, ending, with and without
+ * a texture pack). If a frame ever needs more, the list is closed and started again (gfx_scegu_list_restart), as it already was. What is saved
+ * goes to the texture pack's RAM cache (psp_texpack.c). */
+unsigned int __attribute__((aligned(64))) list[65536];
 
 /* sceGuGetMemory stores transient vertices in the display list. Menu text can
  * emit many small sprites, so continue in a fresh list before an allocation
@@ -248,7 +250,8 @@ static void gfx_scegu_reserve_list_memory(size_t data_size) {
 #ifndef PSP_VERTEX_ARENA
 #define PSP_VERTEX_ARENA 1
 #endif
-#define VARENA_SIZE (512 * 1024)
+/* 384 KB (it was 512 KB): the most measured in one frame was ~185 KB (BOB, HMC). Filling it only costs a wait for the GE (see above). */
+#define VARENA_SIZE (384 * 1024)
 static unsigned char sVArena[VARENA_SIZE] __attribute__((aligned(64)));
 unsigned int gPspWbCalls; /* real cache flushes of the arena (printed in the log) */
 static __attribute__((noinline)) void gfx_scegu_varena_publish(void) {

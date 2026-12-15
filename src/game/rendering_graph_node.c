@@ -12,6 +12,7 @@
 #include "rendering_graph_node.h"
 #include "shadow.h"
 #include "sm64.h"
+#include "object_list_processor.h"
 extern struct Object *gMarioObject; /* object_list_processor.c */
 
 #ifdef TARGET_PSP
@@ -1153,9 +1154,13 @@ static void geo_process_shadow(struct GraphNodeShadow *node) {
         /* Still object (the interpolated position is EQUAL to the real one) over a floor that does not move (not an object platform): the shadow
          * of the interpolated frame is the same as the real one, there is no need to compute it again. It is exact, not an approximation. */
         int psp_same = 0;
-        if (gCurGraphNodeHeldObject == NULL && shadowPosInterpolated[0] == shadowPos[0] && shadowPosInterpolated[1] == shadowPos[1]
+        /* Only a real object has oFloor: the mirror room's reflections (gMirrorMario, gMirrorRemote) are bare graph nodes, not objects,
+         * and reading oFloor from them read whatever memory follows them (a crash as soon as the mirror room was drawn). */
+        const struct Object *psp_obj = (const struct Object *) gCurGraphNodeObject;
+        if (gCurGraphNodeHeldObject == NULL && psp_obj >= gObjectPool && psp_obj < gObjectPool + OBJECT_POOL_CAPACITY
+            && shadowPosInterpolated[0] == shadowPos[0] && shadowPosInterpolated[1] == shadowPos[1]
             && shadowPosInterpolated[2] == shadowPos[2]) {
-            const struct Surface *fl = ((struct Object *) gCurGraphNodeObject)->oFloor;
+            const struct Surface *fl = psp_obj->oFloor;
             psp_same = (fl != NULL && fl->object == NULL);
         }
         /* With Object Distance > 100 % there are shadows of VERY distant objects (which did not even exist on the N64: they are beyond 4000 units). Each shadow costs ~60 us
