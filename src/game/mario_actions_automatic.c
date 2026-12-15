@@ -20,6 +20,7 @@
 #include "camera.h"
 #include "level_table.h"
 #include "thread6.h"
+#include "psp_options.h"
 
 #define POLE_NONE 0
 #define POLE_TOUCHED_FLOOR 1
@@ -888,7 +889,7 @@ void mario_set_bubbled(struct MarioState *m) {
 }
 
 static void mario_pop_bubble(struct MarioState *m) {
-    if (m->numLives > 0) {
+    if (m->numLives > 0 && !psp_opt_gp(PSP_GP_INFLIVES)) {
         m->numLives--; /* (the life this death costs, see mario_set_bubbled) */
     }
     m->marioObj->activeFlags &= ~ACTIVE_FLAG_MOVE_THROUGH_GRATE;

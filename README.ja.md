@@ -13,7 +13,7 @@
 
 - **30 / 60 FPS** の切り替え、フレームペーシングの設定。
 - サウンドはPSPの **Media Engine**(2つ目のCPU)で生成され、メインCPUをゲームに回せます。
-- ポーズ画面から開ける **ゲーム内オプションメニュー**(カテゴリーのリスト:Graphics、Display、Audio、Controls、Gameplay、Texture Packs。各項目に短い説明付き)。
+- ポーズ画面から開ける **ゲーム内オプションメニュー**(設定をいくつかのセクションにまとめたもの:System Settings、Game Settings、Controls。各項目に短い説明付き)。
 - 設定はすべて、手で編集もできる **テキストファイル** `sm64config.txt` に保存されます。
 - セーブデータは通常のPSPゲームと同様にメモリースティックに保存されます。
 - **同じコードから4つのバージョン**:US、JP、EU(英語・フランス語・ドイツ語、PSPの16:9画面に合わせたPALレイアウト)、Shindou。[対応バージョン](#対応バージョン)を参照してください。
@@ -238,22 +238,25 @@ PPSSPPを開き、**Load…** で `EBOOT.PBP` を選びます(`SM64.PRX` は同�
 | 方向キー / スティック **上下** | 項目の移動 |
 | 方向キー **左右** または **A** | 値の変更 / ページを開く |
 | **B** | 戻る |
-| **L** / **R** | 前 / 次のカテゴリー(ページ内) |
+| **L** / **R** | 同じセクションの前 / 次のページ |
 | **START**(最初のリストでは **R** も) | メニューを閉じる(すべて保存) |
 
 A、B、R、STARTはゲームのボタンです。メニューは操作設定に従います(初期設定ではAが **✕**、Bが **□**)。
 
 **ページ**
 
-最初の画面はカテゴリーの短いリストです。**A** で選ぶとそのページが開きます。ページ内では **L** / **R** で前 / 次のカテゴリーへ移動でき、下の枠に選択中の項目の説明が表示されます。各ページの最後にそのページ用の *Reset to Defaults* があります。
+最初の画面は短いリストです:**System Settings**、**Game Settings**、**Controls**(部屋の中では **Multiplayer** も)、**Exit to Title**。**A** で選ぶと開き、その中では **L** / **R** でページを切り替え(最初と最後のページで止まります)、**B** でリストに戻ります。下の枠に選択中の項目の説明が表示されます。各ページの最後にそのページ用の *Reset to Defaults* があります。
 
-- **Graphics** — FPS Limit(30 / 60)、Frame Pacing(*Keep FPS* / *Keep Speed*)、Object Distance と Far Distance(100%〜300%)、Object Culling(*Original* / *Vertical*)。
-- **Display** — 4:3 HUD、FPS Counter、**TV Settings**(サブページ、ビデオケーブルが必要)。
-- **Audio** — Music Volume と Effects Volume(0〜100、100がゲーム本来の音量)、Sound Mode(Stereo、Mono、Headset)、Show Sound CPU。Sound Modeはファイル選択画面と同じ設定です(セーブデータに保存され、どちらで変更しても両方に反映されます)。
+- **System Settings** — 2ページ:
+  - **Audio** — Music Volume と Effects Volume(0〜100、100がゲーム本来の音量)、Sound Mode(Stereo、Mono、Headset)、Show Sound CPU。Sound Modeはファイル選択画面と同じ設定です(セーブデータに保存され、どちらで変更しても両方に反映されます)。
+  - **TV Output** — ビデオケーブルが必要(PSP-2000 / 3000)。ケーブルがなくてもページは開き、グレー表示で *No cable* と出ます。
+- **Game Settings** — 4ページ:
+  - **Graphics** — FPS Limit(30 / 60)、Frame Pacing(*Keep FPS* / *Keep Speed*)、Object Distance と Far Distance(100%〜300%)、Object Culling(*Original* / *Vertical*)。
+  - **Gameplay** — 元のルールを変える任意の設定(初期値はすべて *Off*):Stay in Level After Star、Pause Anywhere、Skip Intro Cutscene、Exit Course Anytime、Keep Cap、No Fall Damage、Infinite Lives。マルチプレイの部屋では部屋のルールが優先されます(行はグレー表示)。
+  - **HUD** — 4:3 HUD、Always Show Health(体力メーターが満タンでも表示されたまま)、Hide HUD(プレイ中は残機・コイン・スター・体力を表示しない。ポーズ画面には表示されます)、FPS Counter。
+  - **Packs** — *Original textures* か、`EBOOT.PBP` と同じ場所の `texpacks` フォルダにあるパック(PC版向けテクスチャパックのPNGをダウンロードしたまま)。使用中のパックには *(In use)* と表示されます。
 - **Controls** — ボタンを選んで **A** を押すと「Press a button」と表示されるので、割り当てたいPSPのボタンを押します(約5秒待機)。
   そのボタンが別の動作に割り当て済みなら、2つが入れ替わります。ほかに Stick Deadzone があります。
-- **Gameplay** — 元のルールを変える任意の設定(初期値はすべて *Off*):Stay in Level After Star、Pause Anywhere、Skip Intro Cutscene、Exit Course Anytime、Keep Cap。
-- **Texture Packs** — *Original textures* か、`EBOOT.PBP` と同じ場所の `texpacks` フォルダにあるパック(PC版向けテクスチャパックのPNGをダウンロードしたまま)。使用中のパックには *(In use)* と表示されます。
 - **Multiplayer** — 部屋の中でのみ:キャラクター、部屋のルール(ホストが設定し、他の人は閲覧のみ)、Leave Room。
 - **Exit to Title**(リストの最後の行)— ゲーム起動時の画面であるマリオの顔に戻ります。**A** を押し、もう一度押して確定します。マルチプレイの部屋にいる間はグレー表示です(先に部屋を出てください)。
 
@@ -388,7 +391,7 @@ make TARGET_PSP=1 VERSION=us pbp        # build/us_psp/mario64/{EBOOT.PBP,SM64.P
 - **ghurone / Sonic-R-PSP** — 頂点アリーナのキャッシュ、横方向クリッピングをGEに任せる発想、コンパイラフラグに関するヒントは、PSP向けSonic R移植に由来します。
 - **beckerd([psp_mk64_portable](https://github.com/beckerd/psp_mk64_portable))と JustKidding23([Ocarina-of-Time-PSP](https://github.com/JustKidding23/Ocarina-of-Time-PSP)、[z2442/oot-PSP](https://github.com/z2442/oot-PSP)ベース)** — ゲームデータを同梱せず、初回起動時にPSP上でプレイヤー自身のROMから生成するというアイデアは、これらの2つのPSP移植(マリオカート64とゼルダの伝説 時のオカリナ)に由来します。このリポジトリのインストーラー(`psp/installer/`)は別個の実装で、テンプレートとマニフェストから `SM64.PRX` を再構築します。
 - **sm64coopdx / sm64ex-coop** — マルチプレイの設計(同期、メニュー、通知、部屋の設定)の参考、およびこの移植に合わせて調整したキャラクター(ルイージ、キノピオ、ワルイージ、ワリオ)のアセット(モデルとテクスチャ、HUDの顔アイコン、サウンドバンク、ボイスサンプル)の出典。ボイスは同プロジェクトでAndrat氏(ルイージ、ワルイージにも使用)、Dark the Eagle氏(ワリオ)、Ninten_King_64氏(キノピオ)のクレジットとなっています。sm64coopdxはsm64ex-coop(djoslinと貢献者)とDynOS(PeachyPeach)を基にしています。これらのアセットはそれぞれの作者に帰属し、このプロジェクトのライセンスの対象外です。マルチプレイに必要なため同梱しています。sm64coopdxはこれらのライセンスを公開していません。作者の方で削除やクレジットの変更を希望される場合はissueを作成してください。
-- **SM64 Plus(Mors / MorsGames)** — オプションメニューの構成(カテゴリーの短いリストと、選択中の項目を説明する各ページ)と Exit Course Anytime(SM64 Plusの *Leave Any Time*)のアイデア。SM64 Plusのコード・テキスト・グラフィックは一切使っていません。このメニューはゲーム本来のテキストボックスとフォントでゼロから書かれています。
+- **SM64 Plus(Mors / MorsGames)** — オプションメニューの構成(カテゴリーの短いリストと、選択中の項目を説明する各ページ)と、次のオプションのアイデア:Exit Course Anytime(SM64 Plusの *Leave Any Time*)、No Fall Damage、Infinite Lives、Always Show Health、Hide HUD。SM64 Plusのコード・テキスト・グラフィックは一切使っていません。このメニューはゲーム本来のテキストボックスとフォントでゼロから書かれています。
 - **Ship of Harkinian (HarbourMasters)** — Shindouのサウンドエンジンが使う新しいN64オーディオマイクロコードのC版(`src/sh/audio/mixer_sh.c`)は、同プロジェクトの `mixer.c`(sm64-portのミキサーから発展したもの)を基にしています。
 - **sm64ex** — PC版のテクスチャパックの構成(ゲームのテクスチャ名を付けたPNGファイルを `gfx` フォルダに置く形式)。テクスチャパック対応はこの形式を読み込みます。パック自体は含まれておらず、各作者に帰属します。
 - **stb_image(Sean Barrettと貢献者)** と **zlib(Jean-loup Gailly と Mark Adler)** — テクスチャパックのPNGの読み込み:`src/pc/gfx/stb/stb_image.h`(パブリックドメイン / MIT)と pspdev に含まれる zlib(zlibライセンス)。

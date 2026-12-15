@@ -276,9 +276,25 @@ void render_hud_power_meter(void) {
         handle_power_meter_actions(shownHealthWedges);
     }
 
+    /* Always Show Health (an idea from SM64 Plus): instead of hiding when full, the meter comes down to its place and stays there */
+    if (psp_opt_gp(PSP_GP_HPMETER)) {
+        if (sPowerMeterHUD.animation == POWER_METER_HIDING) {
+            sPowerMeterHUD.animation = POWER_METER_VISIBLE;
+            sPowerMeterHUD.y = 200;
+        } else if (sPowerMeterHUD.animation == POWER_METER_HIDDEN) {
+            sPowerMeterHUD.animation = POWER_METER_DEEMPHASIZING;
+            sPowerMeterHUD.y = 166;
+        }
+    }
+
     if (sPowerMeterHUD.animation == POWER_METER_HIDDEN) {
         return;
     }
+#ifdef TARGET_PSP
+    if (psp_options_pause_is_open()) {
+        return; /* (the Options menu's page title sits where the meter is) */
+    }
+#endif
 
     switch (sPowerMeterHUD.animation) {
         case POWER_METER_EMPHASIZED:
@@ -498,6 +514,12 @@ void render_hud(void) {
 
         if (gCurrentArea != NULL && gCurrentArea->camera->mode == CAMERA_MODE_INSIDE_CANNON) {
             render_hud_cannon_reticle();
+        }
+
+        /* Hide HUD (an idea from SM64 Plus): lives, coins, stars, keys, health and the camera icon are left out while playing; the pause
+         * screen still shows them (the cannon sight and the race timer stay, the game needs them) */
+        if (psp_opt_gp(PSP_GP_HIDEHUD) && sCurrPlayMode != 2 /* PLAY_MODE_PAUSED */) {
+            hudDisplayFlags &= HUD_DISPLAY_FLAG_TIMER;
         }
 
         if (hudDisplayFlags & HUD_DISPLAY_FLAG_LIVES) {

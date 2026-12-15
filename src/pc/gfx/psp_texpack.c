@@ -58,14 +58,15 @@
                                        * 128x64 for a 64x32 one): a level's replacements then fit in the RAM cache and the GE's memory */
 #define PSP_TEXPACK_SRC_MAX 4096     /* largest side of a PNG that is read (read a row at a time: the size only costs time, once) */
 #define PSP_TEXPACK_MAX_PACKS 16
-#define PSP_TEXPACK_CACHE_BYTES (1024u * 1024u)   /* decoded replacements kept in RAM (freed all at once when it is full) */
+#define PSP_TEXPACK_CACHE_MIN (1024u * 1024u)     /* decoded replacements kept in RAM (the oldest go first when it is full): at least this, */
+#define PSP_TEXPACK_CACHE_MAX (2048u * 1024u)     /* up to this when the memory is free, */
+#define PSP_TEXPACK_CACHE_RESERVE (2048u * 1024u) /* leaving this much free (a PNG being read takes up to 1.5 MB, see below) */
 #define PSP_TEXPACK_SCRATCH_BYTES (512u * 1024u)  /* to read one PNG a row at a time (only while it is being read) */
 #define PSP_TEXPACK_STBI_BYTES (1536u * 1024u)    /* to decode one interlaced PNG with stb_image (whole, up to 512x512) */
 #define PSP_TEXPACK_CACHE_ENTRIES 512
 #define PSP_TEXPACK_MAX_FILES 4096   /* PNGs listed in a pack (more are ignored) */
 #define PSP_TEXPACK_DISK_ENTRIES 4096 /* entries of the disk cache */
-#define PSP_TEXPACK_DISK_MAGIC 0x32435054u /* "TPC2" */
-#define PSP_TEXPACK_DISK_MAGIC_OLD 0x31435054u /* "TPC1": made with bigger replacements (up to 128x128 for any texture); thrown away */
+#define PSP_TEXPACK_DISK_MAGIC 0x33435054u /* "TPC3" (an older cache, "TPC1" or "TPC2", was made with bigger replacements: thrown away) */
 #define PSP_TEXPACK_JOBS 256         /* textures waiting for the worker */
 #define PSP_TEXPACK_SLOTS 4          /* replacements the worker has made and the game has not taken yet */
 #define PSP_TEXPACK_SLOT_BYTES (PSP_TEXPACK_MAX * PSP_TEXPACK_MAX * 4)
@@ -167,6 +168,7 @@ static char sPackDir[224]; /* "<base>/texpacks/<pack>/" (where the disk cache go
 static SceUID sCacheBlock = -1;
 static uint8_t *sCache;
 static uint32_t sCacheUsed;
+static uint32_t sCacheBytes = PSP_TEXPACK_CACHE_MIN; /* the size of sCache (see psp_texpack_frame) */
 static struct { uint16_t name, w, h, ow, oh; uint8_t type; uint32_t offset, size; } sEntries[PSP_TEXPACK_CACHE_ENTRIES];
 static int sEntryCount, sEntHead; /* a ring: sEntryCount entries from sEntHead, the oldest (it is the first to go when room is needed) */
 #define CACHE_ENT(i) sEntries[(sEntHead + (i)) % PSP_TEXPACK_CACHE_ENTRIES]
@@ -439,7 +441,7 @@ static void disk_open(void) {
     sDiskBin = sceIoOpen(path, PSP_O_RDWR | PSP_O_CREAT, 0777);
     if (sDiskIdx >= 0 && sDiskBin >= 0) {
         uint32_t magic = 0;
-        if (sceIoRead(sDiskIdx, &magic, sizeof(magic)) == (int) sizeof(magic) && magic == PSP_TEXPACK_DISK_MAGIC_OLD) {
+        if (sceIoRead(sDiskIdx, &magic, sizeof(magic)) == (int) sizeof(magic) && magic != PSP_TEXPACK_DISK_MAGIC) {
             /* a cache made by an older version, with bigger replacements than are made now: it is started again */
             disk_close();
             snprintf(path, sizeof(path), "%spsp_cache.idx", sPackDir);
@@ -502,8 +504,6 @@ int psp_texpack_frame(void) {
         } else {
             strcpy(sPrefix, sPackDir);
         }
-        sCacheBlock = sceKernelAllocPartitionMemory(2, "texpack", PSP_SMEM_Low, PSP_TEXPACK_CACHE_BYTES, NULL);
-        sCache = (sCacheBlock >= 0) ? sceKernelGetBlockHeadAddr(sCacheBlock) : NULL;
         sListBlock = sceKernelAllocPartitionMemory(2, "texpack_list", PSP_SMEM_Low,
                                                    PSP_TEXPACK_MAX_FILES * sizeof(struct PackFile)
                                                        + PSP_TEXPACK_DISK_ENTRIES * sizeof(struct DiskEntry)
@@ -517,6 +517,16 @@ int psp_texpack_frame(void) {
             for (i = 0; i < PSP_TEXPACK_SLOTS; i++) {
                 sSlots[i].texels = slot + i * PSP_TEXPACK_SLOT_BYTES;
             }
+        }
+        {
+            /* a whole level of a big pack (SM64 Reloaded) did not fit in 1 MB: the oldest replacements were dropped while they were
+             * still on screen, the originals showed until they were read again, and round it went. What is free is used, up to 2 MB. */
+            const SceSize freeMem = sceKernelMaxFreeMemSize();
+            sCacheBytes = (freeMem > PSP_TEXPACK_CACHE_RESERVE + PSP_TEXPACK_CACHE_MIN) ? (uint32_t) (freeMem - PSP_TEXPACK_CACHE_RESERVE)
+                                                                                         : PSP_TEXPACK_CACHE_MIN;
+            sCacheBytes = (sCacheBytes > PSP_TEXPACK_CACHE_MAX) ? PSP_TEXPACK_CACHE_MAX : (sCacheBytes & ~0xFFFFu);
+            sCacheBlock = sceKernelAllocPartitionMemory(2, "texpack", PSP_SMEM_Low, sCacheBytes, NULL);
+            sCache = (sCacheBlock >= 0) ? sceKernelGetBlockHeadAddr(sCacheBlock) : NULL;
         }
         sState = calloc((size_t) gPspTexNameCount * 2, 1);
         if (sCache == NULL || sFiles == NULL || sState == NULL || !worker_start()) {
@@ -607,10 +617,10 @@ static void cache_drop_oldest(void) {
 /* Room for bytes more in the RAM cache. */
 static uint8_t *cache_take(uint32_t bytes) {
     bytes = (bytes + 15u) & ~15u;
-    if (bytes > PSP_TEXPACK_CACHE_BYTES) {
+    if (bytes > sCacheBytes) {
         return NULL;
     }
-    if (sCacheUsed + bytes > PSP_TEXPACK_CACHE_BYTES) {
+    if (sCacheUsed + bytes > sCacheBytes) {
         /* back to the start: what is left of the previous round (from here to the end) is the oldest, and goes now */
         while (sEntryCount > 0 && sEntries[sEntHead].offset >= sCacheUsed) {
             cache_drop_oldest();
@@ -771,11 +781,11 @@ static void png_zfree(voidpf opaque, voidpf p) {
 }
 
 /* The size a replacement is made at for an ow x oh texture from a w x h PNG: the biggest power-of-two multiple of the original
- * (at most 4x) that the PNG has, at most PSP_TEXPACK_MAX each way and, when it is bigger than the original, at most
+ * (at most 2x: the PSP's screen is 1.5 times the N64's, so 4x only cost memory, mostly in the HUD and the text) that the PNG has, at most PSP_TEXPACK_MAX each way and, when it is bigger than the original, at most
  * PSP_TEXPACK_MAX_TEXELS in all. Returns 0 when the PNG is smaller than the original or the original is already too big. */
 static int pick_size(uint32_t ow, uint32_t oh, uint32_t w, uint32_t h, uint32_t *tw, uint32_t *th) {
     uint32_t k = 1;
-    while (k < 4 && ow * k * 2 <= PSP_TEXPACK_MAX && oh * k * 2 <= PSP_TEXPACK_MAX && ow * k * 2 * oh * k * 2 <= PSP_TEXPACK_MAX_TEXELS
+    while (k < 2 && ow * k * 2 <= PSP_TEXPACK_MAX && oh * k * 2 <= PSP_TEXPACK_MAX && ow * k * 2 * oh * k * 2 <= PSP_TEXPACK_MAX_TEXELS
            && ow * k * 2 <= w && oh * k * 2 <= h) {
         k *= 2;
     }
@@ -1160,17 +1170,31 @@ static int load_entry(int idx, uint32_t ow, uint32_t oh, int s) {
         scratch_end();
         return res;
     }
-    /* see-through: 8888 when more than 1 texel in 32 is partly transparent (smoke, shadows, glass); otherwise 5551, which takes
-     * half the memory (upscaled packs often have a few soft texels on edges that are hard on the N64) */
+    /* see-through: 4444 when more than 1 texel in 32 is partly transparent (smoke, shadows, glass, the soft edges of leaves and
+     * letters); otherwise 5551 (upscaled packs often have a few soft texels on edges that are hard on the N64). Both take 2 bytes a
+     * texel: with 8888 for the see-through ones a level of SM64 Reloaded filled the GE's texture memory and the RAM cache, and
+     * whenever something new was drawn (the pause menu, a new corner of the level) everything was made again and flickered.
+     * 4444 is dithered (4x4 ordered) so smooth colors do not show bands. */
     for (i = 0; i < (int) (tw * th); i++) {
         const uint8_t a = px[i * 4 + 3];
         soft += (a >= 16 && a <= 239);
     }
     translucent = soft * 32 > tw * th;
-    type = translucent ? GU_PSM_8888 : GU_PSM_5551;
-    bytes = tw * th * (translucent ? 4u : 2u);
+    type = translucent ? GU_PSM_4444 : GU_PSM_5551;
+    bytes = tw * th * 2u;
     if (translucent) {
-        memcpy(dst, px, bytes); /* RGBA in memory is the PSP's 8888 */
+        static const uint8_t bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+        uint16_t *d16 = (uint16_t *) dst;
+        uint32_t x, y;
+        for (y = 0; y < th; y++) {
+            for (x = 0; x < tw; x++) {
+                const uint8_t *p = px + (y * tw + x) * 4;
+                const uint32_t d = bayer[(y & 3) * 4 + (x & 3)];
+                const uint32_t r = (p[0] + d > 255 ? 255 : p[0] + d) >> 4, g = (p[1] + d > 255 ? 255 : p[1] + d) >> 4;
+                const uint32_t b = (p[2] + d > 255 ? 255 : p[2] + d) >> 4, a = (p[3] + 8 > 255 ? 255 : p[3] + 8) >> 4;
+                d16[y * tw + x] = (uint16_t) ((a << 12) | (b << 8) | (g << 4) | r);
+            }
+        }
     } else {
         uint16_t *d16 = (uint16_t *) dst;
         for (i = 0; i < (int) (tw * th); i++) {

@@ -30,6 +30,7 @@ void psp_options_save_file(const char *filename);
 void psp_options_poll(void);
 /* Called at the start of render_pause_courses_and_castle(). Returns 1 while the menu is open (the normal pause must be skipped). */
 int psp_options_pause_frame(int can_open);
+int psp_options_pause_is_open(void); /* 1 = the Options menu is open on the pause screen */
 /* the file select's Multiplayer menu (SELECT): Host / Join with the list of rooms / Character (see psp_options.c) */
 void psp_options_fs_update(int can_open);    /* once per game tick of the file select: the buttons */
 void psp_options_fs_draw(void);              /* once per drawn frame: the menu, or the SELECT hint */
@@ -82,14 +83,19 @@ static inline int psp_obj_near_lo(float dist, float base, int n) {
 /* Gameplay page (sm64ex / SM64 Plus style extras; all Off by default, so the game stays vanilla). Each one costs 0 KB and no CPU.
  * psp_opt_gp(which) is the value in force: in a multiplayer room (also while it is starting) the room's rules decide instead, so
  * both consoles always play by the same rules: Stay in Level, Pause Anywhere and Skip Intro come from the host's rules, and
- * Exit Course Anytime and Keep Cap are the original game (0). Only the 4:3 HUD, which nobody else sees, is always this player's. */
+ * Exit Course Anytime, Keep Cap, No Fall Damage and Infinite Lives are the original game (0). Only the HUD options, which nobody else sees, are always this player's. */
 enum {
     PSP_GP_STAR,      /* 0 the star ends the level (original), 1 stay in the level (in a room: the On Star Collection rule, 0 / 1 / 2) */
     PSP_GP_PAUSEANY,  /* START also pauses in the air, through doors and in first person (sm64coopdx's Pause Anywhere) */
     PSP_GP_SKIPINTRO, /* no Lakitu opening and no Bowser message on a new file */
     PSP_GP_EXITANY,   /* "Exit Course" on the pause screen at any moment, not only standing still (SM64 Plus's Leave Any Time) */
     PSP_GP_KEEPCAP,   /* Klepto, Ukiki and the wind do not take the cap */
-    PSP_GP_HUD43      /* the HUD in the original 4:3 positions instead of at the edges of the 16:9 screen */
+    PSP_GP_HUD43,     /* the HUD in the original 4:3 positions instead of at the edges of the 16:9 screen */
+    /* The next four are ideas from SM64 Plus (MorsGames), written for this port: no code from it. */
+    PSP_GP_NOFALL,    /* long falls do not hurt or stun (in a room: the original, 0) */
+    PSP_GP_INFLIVES,  /* a death does not lower the lives (in a room: the original, 0) */
+    PSP_GP_HPMETER,   /* the health meter stays on screen when full (local, like the 4:3 HUD) */
+    PSP_GP_HIDEHUD    /* no lives / coins / stars / keys / health / camera icon while playing (local) */
 };
 #ifdef TARGET_PSP
 int psp_opt_gp(int which);

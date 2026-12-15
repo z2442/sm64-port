@@ -19,6 +19,7 @@
 #include <stdbool.h>
 #include <string.h>
 #include <stdlib.h>
+#include <math.h>
 #include <pspthreadman.h>
 #include <pspiofilemgr.h>
 #include <psppower.h>
@@ -82,7 +83,11 @@ enum {
     OPT_GP_INTRO, /* Skip Intro Cutscene */
     OPT_GP_EXIT,  /* Exit Course Anytime */
     OPT_GP_CAP,   /* Keep Cap */
-    OPT_GP_HUD43, /* 4:3 HUD */
+    OPT_GP_NOFALL, /* No Fall Damage (an idea from SM64 Plus by MorsGames, written for this port) */
+    OPT_GP_LIVES,  /* Infinite Lives (SM64 Plus idea, as above) */
+    OPT_GP_HUD43, /* 4:3 HUD (this and the rows after it are on the HUD page and only change this player's screen) */
+    OPT_GP_HPBAR,  /* Always Show Health (SM64 Plus idea, as above) */
+    OPT_GP_NOHUD,  /* Hide HUD (SM64 Plus idea, as above) */
     OPT_RESET,
     OPT_COUNT
 };
@@ -114,37 +119,45 @@ enum {
     ROW_PACKS,     /* entry to the Packs page */
     ROW_PACK0,     /* ROW_PACK0 .. ROW_PACK0 + PACK_ROWS - 1: "Off" and each texture pack found (picks the Texture Pack setting) */
     ROW_DISPLAY = ROW_PACK0 + 17, /* entry to the Display page (PACK_ROWS, below) */
-    ROW_DISPRESET  /* Display "Reset to Defaults" */
+    ROW_DISPRESET, /* Display "Reset to Defaults" */
+    ROW_SECSYS,    /* main list: System Settings (Audio, TV Output) */
+    ROW_SECGAME    /* main list: Game Settings (Graphics, Gameplay, HUD, Texture Packs) */
 };
 #define PAGE_VIS 6 /* rows in view on a page (the main list shows all of its rows) */
 #define PACK_ROWS 17 /* "Off" + the 16 packs psp_texpack.c lists at most (PSP_TEXPACK_MAX_PACKS) */
 #define IS_PACK_ROW(row) ((row) >= ROW_PACK0 && (row) < ROW_PACK0 + PACK_ROWS)
-#define OPT_IS_GP(row) ((row) >= OPT_GP_STAR && (row) <= OPT_GP_HUD43)
+#define OPT_IS_GP(row) ((row) >= OPT_GP_STAR && (row) <= OPT_GP_NOHUD)
+#define OPT_IS_HUDOPT(row) ((row) >= OPT_GP_HUD43 && (row) <= OPT_GP_NOHUD) /* (local: a room's rules do not touch them) */
 
 enum { PG_MAIN, PG_VIDEO, PG_AUDIO, PG_CTRL, PG_TV, PG_NET, PG_RULES, PG_GAMEPLAY, PG_PACKS, PG_DISPLAY, PG_COUNT };
 
-static const u8 sPgMain[] = { ROW_VIDEO, ROW_DISPLAY, ROW_AUDIO, ROW_CONTROLS, ROW_GAMEPLAY, ROW_PACKS
+/* The main list holds a few sections, as SM64 Plus's settings menu (System Settings / Game Config / Input Mapping): each section is one page or a
+ * few pages that L / R go through (see sSec*, below). */
+static const u8 sPgMain[] = { ROW_SECSYS, ROW_SECGAME, ROW_CONTROLS
 #if PSP_NETPLAY
     , ROW_NETPAGE /* (only in a room: outside one, the page has nothing to do; rooms are hosted and joined from the file select) */
 #endif
     , ROW_EXITTITLE
 };
-static const u8 sPgMainSolo[] = { ROW_VIDEO, ROW_DISPLAY, ROW_AUDIO, ROW_CONTROLS, ROW_GAMEPLAY, ROW_PACKS, ROW_EXITTITLE }; /* (outside a room) */
+static const u8 sPgMainSolo[] = { ROW_SECSYS, ROW_SECGAME, ROW_CONTROLS, ROW_EXITTITLE }; /* (outside a room) */
 static int sExitConfirm; /* Exit to Title was pressed once: a second X within a few seconds really exits */
 /* (rooms are hosted and joined from the file select's Multiplayer menu, SELECT: here only the character and leaving the room are left) */
 static const u8 sPgNet[] = { OPT_NETCHAR, ROW_NETRULES, ROW_NETLEAVE };
 /* The room's rules, as sm64coopdx shows a client its server settings in the pause (greyed out there): here for both players and read only, since a
  * room keeps the rules its host chose on the file select (Host a Game) */
 static const u8 sPgRules[] = { ROW_RULE0, ROW_RULE0 + 1, ROW_RULE0 + 2, ROW_RULE0 + 3, ROW_RULE0 + 4, ROW_RULE0 + 5 };
-static const u8 sPgGameplay[] = { OPT_GP_STAR, OPT_GP_PAUSE, OPT_GP_INTRO, OPT_GP_EXIT, OPT_GP_CAP, ROW_GPRESET }; /* (4:3 HUD: Display) */
+static const u8 sPgGameplay[] = { OPT_GP_STAR, OPT_GP_PAUSE, OPT_GP_INTRO, OPT_GP_EXIT, OPT_GP_CAP, OPT_GP_NOFALL, OPT_GP_LIVES, ROW_GPRESET }; /* (4:3 HUD: Display) */
 static const u8 sPgAudio[] = { ROW_MUSIC, ROW_SFX, ROW_SOUNDMODE, OPT_SOUNDCPU, ROW_AUDRESET }; /* (Show Sound CPU was in Graphics) */
 static const u8 sPgVideo[] = { OPT_FPSCAP, OPT_PACING, OPT_OBJDIST, OPT_FARDIST, OPT_CULLOBJ, OPT_RESET }; /* (Texture Pack: its own page) */
-/* what is shown on screen (not how fast or how far it is drawn): the HUD, the counter and the TV */
-static const u8 sPgDisplay[] = { OPT_GP_HUD43, OPT_SHOWFPS, ROW_TVPAGE, ROW_DISPRESET };
+/* the HUD page: what is drawn over the game (the HUD and the counter) */
+static const u8 sPgDisplay[] = { OPT_GP_HUD43, OPT_GP_HPBAR, OPT_GP_NOHUD, OPT_SHOWFPS, ROW_DISPRESET };
 static u8 sPgPacks[PACK_ROWS]; /* "Off" and the packs found: filled by psp_opt_page_rows */
-/* The pages that L and R go through, in this order (as SM64 Plus's pages); Multiplayer only in a room. The TV and Room Rules pages are
- * inside Display and Multiplayer (B goes back to them), and the main list (OPTIONS) stays as the menu's first screen. */
-static const u8 sTabs[] = { PG_VIDEO, PG_DISPLAY, PG_AUDIO, PG_CTRL, PG_GAMEPLAY, PG_PACKS, PG_NET };
+/* The sections of the main list and the pages L and R go through inside each one, in this order (they stop at the first and last page, as SM64
+ * Plus's pages do). The Room Rules page is inside Multiplayer (B goes back to it). */
+static const u8 sSecSys[] = { PG_AUDIO, PG_TV };
+static const u8 sSecGame[] = { PG_VIDEO, PG_GAMEPLAY, PG_DISPLAY, PG_PACKS };
+static const u8 sSecCtrl[] = { PG_CTRL };
+static const u8 sSecNet[] = { PG_NET };
 static const u8 sPgTv[] = { OPT_TVOUT, OPT_TVASPECT, OPT_TVAREA, OPT_TVAREAY, OPT_TVSHIFT, ROW_TVRESET };
 static const u8 sPgCtrl[] = { ROW_BIND0, ROW_BIND0 + 1, ROW_BIND0 + 2, ROW_BIND0 + 3, ROW_BIND0 + 4, ROW_BIND0 + 5, ROW_BIND0 + 6,
                               ROW_BIND0 + 7, ROW_BIND0 + 8, ROW_BIND0 + 9, ROW_DEAD, ROW_CTRLRESET };
@@ -222,7 +235,7 @@ static const char *const sTvAspTxt[2] = { "4:3", "16:9" };
 static const char *const sTvShiftTxt[121] = { "-60","-59","-58","-57","-56","-55","-54","-53","-52","-51","-50","-49","-48","-47","-46","-45","-44","-43","-42","-41","-40","-39","-38","-37","-36","-35","-34","-33","-32","-31","-30","-29","-28","-27","-26","-25","-24","-23","-22","-21","-20","-19","-18","-17","-16","-15","-14","-13","-12","-11","-10","-9","-8","-7","-6","-5","-4","-3","-2","-1","0","1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","19","20","21","22","23","24","25","26","27","28","29","30","31","32","33","34","35","36","37","38","39","40","41","42","43","44","45","46","47","48","49","50","51","52","53","54","55","56","57","58","59","60" };
 #define TV_AREA_MIN 60 /* value i of the row is TV_AREA_MIN + i percent */
 static const char *const sTvAreaTxt[41] = { "60%","61%","62%","63%","64%","65%","66%","67%","68%","69%","70%","71%","72%","73%","74%","75%","76%","77%","78%","79%","80%","81%","82%","83%","84%","85%","86%","87%","88%","89%","90%","91%","92%","93%","94%","95%","96%","97%","98%","99%","100%" };
-static int sCount[OPT_COUNT] = { /* (Texture Pack: 1 + the packs found, see psp_opt_texpacks) */ 2, 2, 2, 2, 5, 5, 2, 4, 2, 41, 41, 121, PSP_CHAR_COUNT, 2, 2, 2, 2, 2, 2, 2, 0 };
+static int sCount[OPT_COUNT] = { /* (Texture Pack: 1 + the packs found, see psp_opt_texpacks) */ 2, 2, 2, 2, 5, 5, 2, 4, 2, 41, 41, 121, PSP_CHAR_COUNT, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0 };
 
 /* The Texture Pack choices: "Off" and the packs found (psp_texpack.c); sets how many there are. */
 static const char *const *psp_opt_texpacks(void) {
@@ -231,9 +244,9 @@ static const char *const *psp_opt_texpacks(void) {
     return names;
 }
 
-static const int sDef[OPT_COUNT] = { 1, 0, 0, 0, 1, 1, 1, 0, 1, 40, 40, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0 }; /* 60 fps, Keep FPS, counter Off, Object / Far Distance 150 %, culling Vertical */
+static const int sDef[OPT_COUNT] = { 1, 0, 0, 0, 1, 1, 1, 0, 1, 40, 40, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }; /* 60 fps, Keep FPS, counter Off, Object / Far Distance 150 %, culling Vertical */
 
-static int sVal[OPT_COUNT] = { 1, 0, 0, 0, 1, 1, 1, 0, 1, 40, 40, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0 }; /* index chosen in each row */
+static int sVal[OPT_COUNT] = { 1, 0, 0, 0, 1, 1, 1, 0, 1, 40, 40, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }; /* index chosen in each row */
 #define VOL_STEP 5 /* the menu raises / lowers the volume in steps of 5 */
 static int sMusic = 100; /* 0 a 100 */
 static int sSfx = 100;
@@ -248,6 +261,27 @@ static int sWaitRelease;    /* after assigning: ignore everything until the butt
 static unsigned int sPrevRaw;
 static int sJustOpened;
 static int sPrevX, sPrevY, sTimeX, sTimeY;
+
+/* Menu animations (the same kind SM64 Plus's menu has; written for this menu, counted in game frames, 30 per second): the menu slides in from
+ * the bottom when it opens, a page slides in from the side L / R come from and from below / above when entering / leaving a section, the cursor
+ * bar glides and pulses, the rows scroll smoothly, the arrows bob, a changed value wiggles and a row or title that can't change shakes. */
+static u32 sAnimT;          /* frames drawn */
+static f32 sAnimX, sAnimY;  /* offset of the whole page (slides to 0) */
+static f32 sBarF;           /* the cursor bar's row, gliding to sSel */
+static f32 sScrollF;        /* the first row in view, gliding to sScroll */
+static f32 sValShake;       /* the selected value changed: 1, then fades */
+static f32 sRowShake;       /* the selected row could not change: 1, then fades */
+static f32 sTitleShake;     /* L / R at the first / last page: 1, then fades */
+static u8 sTextA = 255;     /* alpha of the menu's texts and boxes (fades in with a slide) */
+static u8 sAnimFade;        /* the slide fades in (a page); 0 = the menu opening, which slides in whole */
+#define ANIM_SLIDE_OPEN 150.0f /* px: the menu comes from this far below when it opens */
+#define ANIM_SLIDE_SEC 36.0f   /* px: a section / the main list comes from this far below / above */
+#define ANIM_SLIDE_TAB 56.0f   /* px: a page comes from this far right / left (R / L) */
+static void psp_opt_anim_snap(void) {
+    sBarF = (f32) sSel;
+    sScrollF = (f32) sScroll;
+    sValShake = sRowShake = sTitleShake = 0.0f;
+}
 
 static void psp_opt_apply(void) {
     gPspOptFpsCap = sFpsCap[sVal[OPT_FPSCAP]];
@@ -283,7 +317,11 @@ int psp_opt_gp(int which) {
         case PSP_GP_SKIPINTRO: return room ? psp_np_room_setting(PSP_NP_SET_SKIPINTRO) : sVal[OPT_GP_INTRO];
         case PSP_GP_EXITANY: return room ? 0 : sVal[OPT_GP_EXIT]; /* (in a room: the original, plus the room's own exit while linked, see ingame_menu.c) */
         case PSP_GP_KEEPCAP: return room ? 0 : sVal[OPT_GP_CAP];  /* (in a room the cap must go the same way on both consoles) */
+        case PSP_GP_NOFALL: return room ? 0 : sVal[OPT_GP_NOFALL];     /* (in a room both consoles play the original game) */
+        case PSP_GP_INFLIVES: return room ? 0 : sVal[OPT_GP_LIVES];
         case PSP_GP_HUD43: return sVal[OPT_GP_HUD43];
+        case PSP_GP_HPMETER: return sVal[OPT_GP_HPBAR];
+        case PSP_GP_HIDEHUD: return sVal[OPT_GP_NOHUD];
         default: return 0;
     }
 }
@@ -470,7 +508,7 @@ static const char *const sTrTitle[PG_COUNT][LANG_COUNT] = {
     TR("RULES", "REGLES", "REGELN", "ルール"),
     TR("GAMEPLAY", "GAMEPLAY", "GAMEPLAY", "ゲームプレイ"), /* (the US HUD font has no J, Q, V, X or Z: no "Extras", see bin/segment2.c) */
     TR("PACKS", "PACKS", "PAKETE", "パック"),
-    TR("DISPLAY", "AFFICHAGE", "ANZEIGE", "ヒョウジ"),
+    TR("HUD", "HUD", "HUD", "HUD"),
 };
 static const char *const sTrLabel[OPT_COUNT][LANG_COUNT] = {
     TR("FPS Limit", "Limite de FPS", "FPS-Limit", "FPSセイゲン"),
@@ -492,7 +530,11 @@ static const char *const sTrLabel[OPT_COUNT][LANG_COUNT] = {
     TR("Skip Intro Cutscene", "Passer l'intro", "Intro überspringen", "オープニングを トバス"),
     TR("Exit Course Anytime", "Quitter le niveau partout", "Level jederzeit verlassen", "イツデモ コースカラ デル"),
     TR("Keep Cap", "Garder la casquette", "Mütze behalten", "ボウシヲ ナクサナイ"),
+    TR("No Fall Damage", "Sans dégâts de chute", "Kein Fallschaden", "オチテモ ダメージナシ"),
+    TR("Infinite Lives", "Vies infinies", "Unendliche Leben", "ザンキ ムゲン"),
     TR("4:3 HUD", "HUD 4:3", "HUD 4:3", "HUD 4:3"),
+    TR("Always Show Health", "Toujours voir l'énergie", "Energie immer zeigen", "パワーメーターヲ ツネニヒョウジ"),
+    TR("Hide HUD", "Masquer le HUD", "HUD ausblenden", "HUDヲ カクス"),
     TR("Reset to Defaults", "Réinitialiser", "Zurücksetzen", "ショキチニモドス"),
 };
 static const char *const sTrPacing[2][LANG_COUNT] = {
@@ -532,6 +574,10 @@ static const char *const sTrPage[7][LANG_COUNT] = {
     TR("Gameplay", "Gameplay", "Gameplay", "ゲームプレイ"),
     TR("Texture Packs", "Packs de textures", "Texturpakete", "テクスチャパック"),
     TR("Display", "Affichage", "Anzeige", "ヒョウジ"),
+};
+static const char *const sTrSec[2][LANG_COUNT] = {
+    TR("System Settings", "Réglages système", "Systemeinstellungen", "システムセッテイ"),
+    TR("Game Settings", "Réglages du jeu", "Spieleinstellungen", "ゲームセッテイ"),
 };
 static const char *const sTrPackOff[LANG_COUNT] = TR("Original textures", "Textures d'origine", "Originaltexturen", "オリジナル");
 static const char *const sTrInUse[LANG_COUNT] = TR("In use", "Utilisé", "Aktiv", "シヨウチュウ");
@@ -661,6 +707,8 @@ static const char *psp_opt_label(int row) {
     if (row == ROW_PACKS) return LT(sTrPage[5]);
     if (row == ROW_DISPLAY) return LT(sTrPage[6]);
     if (row == ROW_DISPRESET) return LT(sTrLabel[OPT_RESET]);
+    if (row == ROW_SECSYS) return LT(sTrSec[0]);
+    if (row == ROW_SECGAME) return LT(sTrSec[1]);
     if (IS_PACK_ROW(row)) {
         const char *name = (row == ROW_PACK0) ? LT(sTrPackOff) : psp_opt_texpacks()[row - ROW_PACK0];
         if (row - ROW_PACK0 == sVal[OPT_TEXPACK]) {
@@ -680,7 +728,8 @@ static const char *psp_opt_label(int row) {
 static int psp_opt_is_action(int row) {
     return row == OPT_RESET || row == ROW_VIDEO || row == ROW_AUDIO || row == ROW_CONTROLS || row == ROW_TVPAGE || row == ROW_TVRESET || row == ROW_CTRLRESET || row == ROW_AUDRESET
         || row == ROW_NETPAGE || row == ROW_NETHOST || row == ROW_NETJOIN || row == ROW_NETLEAVE || row == ROW_NETRULES || row == ROW_EXITTITLE
-        || row == ROW_GAMEPLAY || row == ROW_GPRESET || row == ROW_PACKS || IS_PACK_ROW(row) || row == ROW_DISPLAY || row == ROW_DISPRESET;
+        || row == ROW_GAMEPLAY || row == ROW_GPRESET || row == ROW_PACKS || IS_PACK_ROW(row) || row == ROW_DISPLAY || row == ROW_DISPRESET
+        || row == ROW_SECSYS || row == ROW_SECGAME;
 }
 
 /* can the "TV Output" row be used? (module loaded + slim PSP; the cable is not required). Queried now and then, not every frame. */
@@ -725,9 +774,10 @@ static const char *psp_opt_value_text(int row) {
         case OPT_FARDIST: return sFarTxt[sVal[row]];
         case OPT_CULLOBJ: return LT(sTrCull[sVal[row]]);
         case OPT_TEXPACK: return sVal[row] == 0 ? LT(sTrOnOff[0]) : psp_opt_texpacks()[sVal[row]];
-        case OPT_GP_STAR: case OPT_GP_PAUSE: case OPT_GP_INTRO: case OPT_GP_EXIT: case OPT_GP_CAP: case OPT_GP_HUD43:
+        case OPT_GP_STAR: case OPT_GP_PAUSE: case OPT_GP_INTRO: case OPT_GP_EXIT: case OPT_GP_CAP: case OPT_GP_NOFALL: case OPT_GP_LIVES:
+        case OPT_GP_HUD43: case OPT_GP_HPBAR: case OPT_GP_NOHUD:
 #if PSP_NETPLAY
-            if (row != OPT_GP_HUD43 && psp_opt_room_rules()) {
+            if (!OPT_IS_HUDOPT(row) && psp_opt_room_rules()) {
                 /* grey row: show what is in force in the room, not the choice kept for later */
                 int k, v;
                 switch (row) {
@@ -820,7 +870,7 @@ static int psp_opt_row_grey(int row) {
 #endif
     if (row == ROW_NETHOST || row == ROW_NETJOIN || row == ROW_NETLEAVE) return psp_opt_net_grey(row);
     if (row == OPT_FPSCAP && psp_netplay_state() == PSP_NP_CONNECTED) return 1; /* held at 30 while online */
-    if (OPT_IS_GP(row) && row != OPT_GP_HUD43 && psp_opt_room_rules()) return 1; /* in a room its rules decide (the choice is kept for later) */
+    if (OPT_IS_GP(row) && !OPT_IS_HUDOPT(row) && psp_opt_room_rules()) return 1; /* in a room its rules decide (the choice is kept for later) */
     return (row == OPT_TVOUT && (!psp_opt_tv_ready() || (sVal[OPT_TVOUT] == 0 && sNoCable))) || (row == ROW_TVPAGE && !sTvAcc) || psp_opt_tv_row_off(row);
 }
 
@@ -979,7 +1029,7 @@ static void psp_opt_reset_tv(void) {
 
 static void psp_opt_reset_gameplay(void) {
     int i;
-    for (i = OPT_GP_STAR; i < OPT_GP_HUD43; i++) { /* (4:3 HUD is on the Display page: its own reset) */
+    for (i = OPT_GP_STAR; i < OPT_GP_HUD43; i++) { /* (the HUD rows are on the HUD page: its own reset) */
         sVal[i] = sDef[i];
     }
     gPspOptChanges++;
@@ -988,7 +1038,10 @@ static void psp_opt_reset_gameplay(void) {
 
 /* Display "Reset to Defaults": the 4:3 HUD and the FPS counter (the TV has its own reset, on its page) */
 static void psp_opt_reset_display(void) {
-    sVal[OPT_GP_HUD43] = sDef[OPT_GP_HUD43];
+    int i;
+    for (i = OPT_GP_HUD43; i <= OPT_GP_NOHUD; i++) {
+        sVal[i] = sDef[i];
+    }
     sVal[OPT_SHOWFPS] = sDef[OPT_SHOWFPS];
     gPspOptChanges++;
     psp_opt_apply();
@@ -1039,7 +1092,7 @@ static int sSawNew; /* the file had at least one setting of the new format (if n
 
 static const char *const sRowKey[OPT_COUNT] = {
     "fps_limit", "frame_pacing", "fps_counter", "show_sound_cpu", "object_distance", "far_distance", "object_culling", "tv_output", "tv_aspect", "tv_width", "tv_height", "tv_shift_y", "online_character", "texture_pack",
-    "stay_in_level_after_star", "pause_anywhere", "skip_intro", "exit_course_anytime", "keep_cap", "hud_4_3", NULL,
+    "stay_in_level_after_star", "pause_anywhere", "skip_intro", "exit_course_anytime", "keep_cap", "no_fall_damage", "infinite_lives", "hud_4_3", "always_show_health", "hide_hud", NULL,
 };
 static const char *const sBindKey[NUM_BINDS] = {
     "a_button", "b_button", "start", "l_trigger", "r_trigger", "z_trigger", "c_up", "c_down", "c_left", "c_right",
@@ -1069,7 +1122,8 @@ static const char *const *psp_opt_texts(int row) {
         case OPT_TVAREAY: return sTvAreaTxt;
         case OPT_TVSHIFT: return sTvShiftTxt;
         case OPT_NETCHAR: return sCharTxt;
-        case OPT_GP_STAR: case OPT_GP_PAUSE: case OPT_GP_INTRO: case OPT_GP_EXIT: case OPT_GP_CAP: case OPT_GP_HUD43: return sOnOffTxt;
+        case OPT_GP_STAR: case OPT_GP_PAUSE: case OPT_GP_INTRO: case OPT_GP_EXIT: case OPT_GP_CAP: case OPT_GP_NOFALL: case OPT_GP_LIVES:
+        case OPT_GP_HUD43: case OPT_GP_HPBAR: case OPT_GP_NOHUD: return sOnOffTxt;
         default: return NULL;
     }
 }
@@ -1287,7 +1341,11 @@ void psp_options_save_file(const char *filename) {
         "Off or On (no Lakitu opening and no Bowser message when a new file starts)",
         "Off or On (Exit Course on the pause screen at any moment, not only standing still)",
         "Off or On (Klepto, Ukiki and the wind don't take Mario's cap)",
+        "Off or On (long falls don't hurt or stun Mario; an idea from SM64 Plus by MorsGames)",
+        "Off or On (dying never costs a life, so there is no Game Over; an idea from SM64 Plus by MorsGames)",
         "Off or On (the HUD in its original 4:3 place instead of at the edges of the wide screen)",
+        "Off or On (the health meter stays on screen even when it is full; an idea from SM64 Plus by MorsGames)",
+        "Off or On (no lives, coins, stars or health on screen; the pause screen still shows them; an idea from SM64 Plus by MorsGames)",
         NULL,
     };
     static const char *const sBindComment[NUM_BINDS] = {
@@ -1347,7 +1405,7 @@ void psp_options_save_file(const char *filename) {
     psp_cfg_put(f, "stick_deadzone", num, "0 to 80 (how far the stick must move before it counts)");
     fprintf(f, "\n[Gameplay]\n"
                "# All Off is the original game. In a Multiplayer room the room's rules decide instead.\n");
-    for (i = OPT_GP_STAR; i <= OPT_GP_HUD43; i++) {
+    for (i = OPT_GP_STAR; i <= OPT_GP_NOHUD; i++) {
         psp_cfg_put(f, sRowKey[i], psp_opt_texts(i)[sVal[i]], sComment[i]);
     }
 #if PSP_NETPLAY
@@ -1665,16 +1723,16 @@ static void psp_opt_text(s16 x, s16 y, const char *txt, int col) {
 
     psp_opt_str(buf, txt, sizeof(buf));
     tx = x - (psp_opt_width(buf) / 2);
-    gDPSetEnvColor(gDisplayListHead++, 0, 0, 0, 255);
+    gDPSetEnvColor(gDisplayListHead++, 0, 0, 0, sTextA);
     print_generic_string(tx + 1, y - 1, buf);
     if (col == 2) {
-        gDPSetEnvColor(gDisplayListHead++, 120, 120, 120, 255);
+        gDPSetEnvColor(gDisplayListHead++, 120, 120, 120, sTextA);
     } else if (col == 3) {
-        gDPSetEnvColor(gDisplayListHead++, 150, 95, 95, 255); /* the cursor on a greyed-out row: still grey, with a touch of the selection red */
+        gDPSetEnvColor(gDisplayListHead++, 150, 95, 95, sTextA); /* the cursor on a greyed-out row: still grey, with a touch of the selection red */
     } else if (col) {
-        gDPSetEnvColor(gDisplayListHead++, 255, 32, 32, 255);
+        gDPSetEnvColor(gDisplayListHead++, 255, 32, 32, sTextA);
     } else {
-        gDPSetEnvColor(gDisplayListHead++, 255, 255, 255, 255);
+        gDPSetEnvColor(gDisplayListHead++, 255, 255, 255, sTextA);
     }
     print_generic_string(tx, y, buf);
 }
@@ -1683,7 +1741,7 @@ static void psp_opt_text(s16 x, s16 y, const char *txt, int col) {
 static void psp_opt_box(s16 x, s16 ytop, s16 w, s16 h, u8 r, u8 g, u8 b, u8 a) {
     create_dl_translation_matrix(MENU_MTX_PUSH, x, ytop, 0);
     create_dl_scale_matrix(MENU_MTX_NOPUSH, w / 130.0f, h / 80.0f, 1.0f);
-    gDPSetEnvColor(gDisplayListHead++, r, g, b, a);
+    gDPSetEnvColor(gDisplayListHead++, r, g, b, (u8) ((u32) a * sTextA / 255));
     gSPDisplayList(gDisplayListHead++, dl_draw_text_bg_box);
     gSPPopMatrix(gDisplayListHead++, G_MTX_MODELVIEW);
 }
@@ -1746,33 +1804,49 @@ static const u8 *psp_opt_page_rows(int *n) {
     }
 }
 
-/* Tabs: the main list's row that enters a page (B goes back to it; its label names the tab), and the page L / R go to. */
-static int psp_opt_page_entry(int page) {
+/* Sections: the pages of the section a page belongs to (NULL: the main list and the Room Rules page) and the main list's row that enters it
+ * (B goes back to it). */
+static const u8 *psp_opt_section(int page, int *n, int *entry) {
+    const u8 *sec = NULL;
+    int cnt = 0, ent = -1;
     switch (page) {
-        case PG_VIDEO: return ROW_VIDEO;
-        case PG_AUDIO: return ROW_AUDIO;
-        case PG_CTRL: return ROW_CONTROLS;
-        case PG_GAMEPLAY: return ROW_GAMEPLAY;
-        case PG_PACKS: return ROW_PACKS;
-        case PG_DISPLAY: return ROW_DISPLAY;
-        case PG_NET: return ROW_NETPAGE;
-        default: return -1;
+        case PG_AUDIO: case PG_TV: sec = sSecSys; cnt = (int) sizeof(sSecSys); ent = ROW_SECSYS; break;
+        case PG_VIDEO: case PG_GAMEPLAY: case PG_DISPLAY: case PG_PACKS: sec = sSecGame; cnt = (int) sizeof(sSecGame); ent = ROW_SECGAME; break;
+        case PG_CTRL: sec = sSecCtrl; cnt = (int) sizeof(sSecCtrl); ent = ROW_CONTROLS; break;
+        case PG_NET: sec = sSecNet; cnt = (int) sizeof(sSecNet); ent = ROW_NETPAGE; break;
+        default: break;
     }
+    if (n != NULL) *n = cnt;
+    if (entry != NULL) *entry = ent;
+    return sec;
 }
+static int psp_opt_page_entry(int page) {
+    int ent;
+    (void) psp_opt_section(page, NULL, &ent);
+    return ent;
+}
+/* where the page is in its section (-1: not in one) */
 static int psp_opt_tab_index(int page) {
-    const int n = psp_netplay_in_room() ? (int) sizeof(sTabs) : (int) sizeof(sTabs) - 1; /* (Multiplayer, the last one, only in a room) */
-    int i;
-    for (i = 0; i < n; i++) {
-        if (sTabs[i] == page) {
+    int n, i;
+    const u8 *sec = psp_opt_section(page, &n, NULL);
+    for (i = 0; sec != NULL && i < n; i++) {
+        if (sec[i] == page) {
             return i;
         }
     }
     return -1;
 }
+/* pages in the current page's section (1: L / R have nowhere to go) */
+static int psp_opt_tab_count(void) {
+    int n;
+    return psp_opt_section(sPage, &n, NULL) != NULL ? n : 0;
+}
+/* the previous / next page of the section, -1 at its first / last page (no wrap-around) */
 static int psp_opt_tab_step(int dir) {
-    const int n = psp_netplay_in_room() ? (int) sizeof(sTabs) : (int) sizeof(sTabs) - 1;
-    const int i = psp_opt_tab_index(sPage);
-    return sTabs[(i < 0) ? 0 : (i + dir + n) % n];
+    int n;
+    const u8 *sec = psp_opt_section(sPage, &n, NULL);
+    const int i = psp_opt_tab_index(sPage) + dir;
+    return (sec != NULL && i >= 0 && i < n) ? sec[i] : -1;
 }
 
 /* The description box under a page (as SM64 Plus): what the row under the cursor does, in a line or two. */
@@ -1813,6 +1887,10 @@ static const struct { u8 row; const char *t[LANG_COUNT]; } sDesc[] = {
                        "Garde le HUD (vies, pièces, étoiles) dans un cadre 4:3 comme sur N64, au lieu des bords de l'écran.",
                        "Hält das HUD (Leben, Münzen, Sterne) in einem 4:3-Rahmen wie auf dem N64 statt am Bildrand.",
                        "HUDヲ N64ノヨウニ ガメンノ ウチガワニ ヒョウジ") },
+    { OPT_GP_HPBAR, TR("The health meter stays on screen even when it is full.", "La jauge d'énergie reste à l'écran même pleine.",
+                       "Die Energieanzeige bleibt auch voll sichtbar.", "パワーメーターヲ イツモ ヒョウジ") },
+    { OPT_GP_NOHUD, TR("Hides lives, coins, stars and health while you play.", "Cache vies, pièces, étoiles et énergie en jeu.",
+                       "Blendet Leben, Münzen, Sterne und Energie im Spiel aus.", "プレイチュウ HUDヲ ケス") },
     { OPT_SHOWFPS, TR("Shows the frames per second in a corner of the screen.", "Affiche les images par seconde dans un coin de l'écran.",
                       "Zeigt die Bilder pro Sekunde in einer Bildecke an.", "FPSヲ ガメンノ スミニ ヒョウジ") },
     { ROW_TVPAGE, TR("The picture on a TV through the video cable (PSP-2000 / 3000). Opens with the cable plugged in.",
@@ -1853,6 +1931,10 @@ static const struct { u8 row; const char *t[LANG_COUNT]; } sDesc[] = {
                       "Level verlassen gibt es in der Pause jederzeit, nicht nur im Stand.", "イツデモ ポーズカラ コースヲ デラレル") },
     { OPT_GP_CAP, TR("Mario keeps his cap when an enemy or the wind would take it.", "Mario garde sa casquette quand un ennemi ou le vent la prendrait.",
                      "Mario behält seine Mütze, wenn ein Gegner oder der Wind sie nehmen würde.", "テキヤ カゼデ ボウシヲ ナクサナイ") },
+    { OPT_GP_NOFALL, TR("Long falls don't hurt or stun Mario.", "Les grandes chutes ne blessent plus Mario.",
+                        "Tiefe Stürze schaden Mario nicht.", "タカイトコロカラ オチテモ ダメージナシ") },
+    { OPT_GP_LIVES, TR("Losing a life never lowers the count, so there is no Game Over.", "Perdre une vie ne baisse plus le compteur : pas de Game Over.",
+                       "Leben gehen nie verloren, also kein Game Over.", "ザンキガ ヘラナイ") },
     { ROW_PACK0, TR("The game's own textures, with no pack.", "Les textures du jeu, sans pack.", "Die Originaltexturen, ohne Paket.", "パックヲ ツカワナイ") },
     { OPT_NETCHAR, TR("Who you play as in the room. Two players can't be the same character.",
                       "Ton personnage dans la partie. Deux joueurs ne peuvent pas avoir le même.",
@@ -1929,9 +2011,9 @@ static void psp_opt_print(s16 x, s16 y, u8 *buf, u8 r, u8 g, u8 b, f32 sx) {
     for (k = 0; k < 2; k++) {
         const s16 px = x + (k ? 0 : 1), py = y - (k ? 0 : 1);
         if (k) {
-            gDPSetEnvColor(gDisplayListHead++, r, g, b, 255);
+            gDPSetEnvColor(gDisplayListHead++, r, g, b, sTextA);
         } else {
-            gDPSetEnvColor(gDisplayListHead++, 0, 0, 0, 255);
+            gDPSetEnvColor(gDisplayListHead++, 0, 0, 0, sTextA);
         }
         if (sx > 0.999f) {
             print_generic_string(px, py, buf);
@@ -1994,42 +2076,56 @@ static int psp_opt_wrap(const u8 *src, u8 out[][DESC_LINE_MAX], int maxLines, s1
     return lines;
 }
 
+static f32 psp_opt_lerp(f32 v, f32 to, f32 k) {
+    const f32 d = to - v;
+    return (d > -0.02f && d < 0.02f) ? to : v + d * k;
+}
+static int psp_opt_round(f32 v) {
+    return (int) (v + ((v >= 0.0f) ? 0.5f : -0.5f));
+}
+static f32 psp_opt_fadeout(f32 v) {
+    return (v > 0.15f) ? v - 0.15f : 0.0f;
+}
+
 static void psp_opt_draw(void) {
     u8 title[48], lab[96], val[64], sep[8], dl[3][DESC_LINE_MAX];
     const u8 *rows;
     int n, i, nv, ndl = 0;
     char status[96];
     int stCol = 0;
-    int isMain, tab;
+    int isMain, tab, ntab, tabi, ax, ay, tshk;
+    u8 baseA;
+    f32 bob;
 
     rows = psp_opt_page_rows(&n);
     isMain = (sPage == PG_MAIN);
-    tab = psp_opt_tab_index(sPage) >= 0;
+    ntab = psp_opt_tab_count();
+    tabi = psp_opt_tab_index(sPage);
+    tab = (ntab > 1); /* (a section with one page has no < > and no "L/R: Page") */
     nv = isMain ? n : ((n < PAGE_VIS) ? n : PAGE_VIS);
     psp_opt_layout();
     shade_screen();
 
-    /* big title: HUD color letters (12 px per letter); in Japanese the HUD font has no kana, so it goes with the dialog font at 1.8x */
-    psp_opt_str(title, LT(sTrTitle[sPage]), sizeof(title));
-    if (psp_opt_lang() == LANG_JP) {
-        const f32 sc = 1.8f;
-        const s16 tx = 160 - (s16) ((f32) psp_opt_width(title) * sc * 0.5f);
-        int k;
-        gSPDisplayList(gDisplayListHead++, dl_ia_text_begin);
-        for (k = 0; k < 2; k++) {
-            gDPSetEnvColor(gDisplayListHead++, k ? 255 : 0, k ? 255 : 0, k ? 255 : 0, 255);
-            create_dl_translation_matrix(MENU_MTX_PUSH, tx + (k ? 0 : 1), 174 + (k ? 0 : -1), 0.0f);
-            create_dl_scale_matrix(MENU_MTX_NOPUSH, sc, sc, 1.0f);
-            print_generic_string(0, 0, title);
-            gSPPopMatrix(gDisplayListHead++, G_MTX_MODELVIEW);
-        }
-        gSPDisplayList(gDisplayListHead++, dl_ia_text_end);
-    } else {
-        gSPDisplayList(gDisplayListHead++, dl_rgba16_text_begin);
-        gDPSetEnvColor(gDisplayListHead++, 255, 255, 255, 255);
-        print_hud_lut_string(HUD_LUT_GLOBAL, 160 - (int) strlen(LT(sTrTitle[sPage])) * 6, 40, title);
-        gSPDisplayList(gDisplayListHead++, dl_rgba16_text_end);
+    /* the animations: one step per frame */
+    sAnimT++;
+    sAnimX = psp_opt_lerp(sAnimX, 0.0f, 0.5f);
+    sAnimY = psp_opt_lerp(sAnimY, 0.0f, 0.42f);
+    sBarF = psp_opt_lerp(sBarF, (f32) sSel, 0.55f);
+    sScrollF = psp_opt_lerp(sScrollF, (f32) sScroll, 0.55f);
+    sValShake = psp_opt_fadeout(sValShake);
+    sRowShake = psp_opt_fadeout(sRowShake);
+    sTitleShake = psp_opt_fadeout(sTitleShake);
+    ax = psp_opt_round(sAnimX);
+    ay = psp_opt_round(sAnimY);
+    {
+        /* a page that slides in fades in too (the menu opening does not: it slides in whole, from below the screen) */
+        const f32 fx = (sAnimX < 0.0f ? -sAnimX : sAnimX) / ANIM_SLIDE_TAB;
+        const f32 fy = (sAnimY < 0.0f ? -sAnimY : sAnimY) / ANIM_SLIDE_SEC;
+        f32 f = !sAnimFade ? 0.0f : ((fx > fy) ? fx : fy);
+        f = (f > 1.0f) ? 0.0f : 1.0f - f;
+        baseA = (u8) (255.0f * f);
     }
+    tshk = psp_opt_round(sinf((f32) sAnimT * 2.4f) * sTitleShake * 5.0f);
 
     if (sPage == PG_TV && sVal[OPT_TVOUT] > 0) {
         /* white frame at the edge of the image: shows how far the image reaches on your TV (if any side is not visible, lower the width / height) */
@@ -2040,6 +2136,34 @@ static void psp_opt_draw(void) {
         psp_opt_box(bl, 240, 2, 240, 255, 255, 255, 255);
         psp_opt_box(br - 2, 240, 2, 240, 255, 255, 255, 255);
     }
+
+    /* everything below moves with the slide (the corner texts are put back in place) */
+    create_dl_translation_matrix(MENU_MTX_PUSH, ax, ay, 0.0f);
+    sTextA = baseA;
+
+    /* big title: HUD color letters (12 px per letter); in Japanese the HUD font has no kana, so it goes with the dialog font at 1.8x */
+    psp_opt_str(title, LT(sTrTitle[sPage]), sizeof(title));
+    if (psp_opt_lang() == LANG_JP) {
+        const f32 sc = 1.8f;
+        const s16 tx = 160 - (s16) ((f32) psp_opt_width(title) * sc * 0.5f) + tshk;
+        int k;
+        gSPDisplayList(gDisplayListHead++, dl_ia_text_begin);
+        for (k = 0; k < 2; k++) {
+            gDPSetEnvColor(gDisplayListHead++, k ? 255 : 0, k ? 255 : 0, k ? 255 : 0, baseA);
+            create_dl_translation_matrix(MENU_MTX_PUSH, tx + (k ? 0 : 1), 174 + (k ? 0 : -1), 0.0f);
+            create_dl_scale_matrix(MENU_MTX_NOPUSH, sc, sc, 1.0f);
+            print_generic_string(0, 0, title);
+            gSPPopMatrix(gDisplayListHead++, G_MTX_MODELVIEW);
+        }
+        gSPDisplayList(gDisplayListHead++, dl_ia_text_end);
+    } else {
+        /* (the HUD letters are drawn in screen coordinates: the slide is added by hand) */
+        gSPDisplayList(gDisplayListHead++, dl_rgba16_text_begin);
+        gDPSetEnvColor(gDisplayListHead++, 255, 255, 255, baseA);
+        print_hud_lut_string(HUD_LUT_GLOBAL, 160 - (int) strlen(LT(sTrTitle[sPage])) * 6 + ax + tshk, 40 - ay, title);
+        gSPDisplayList(gDisplayListHead++, dl_rgba16_text_end);
+    }
+
     {
         static int sNcPoll = 0;
         if (--sNcPoll <= 0) {
@@ -2079,21 +2203,8 @@ static void psp_opt_draw(void) {
             } else if (sVal[OPT_TVOUT] > 0) {
                 snprintf(status, sizeof(status), "%s", LT(sTrTvHelp));
             }
-        }
-    }
-    /* the TV row is greyed out: it says why (no cable, or the reason the TV module is not available); when it can be entered it says which cable is plugged in */
-    if (sPage == PG_DISPLAY && rows[sSel] == ROW_TVPAGE) {
-        if (!sTvAcc) {
-            snprintf(status, sizeof(status), "%s", psp_opt_tv_ready() ? LT(sTrCable[0]) : psp_opt_value_text(OPT_TVOUT));
-        } else {
-            static int sPgCabPoll = 0, sPgCab = -1;
-            if (--sPgCabPoll <= 0) {
-                sPgCabPoll = 15;
-                sPgCab = psp_dve_cable_state();
-            }
-            if (sPgCab > 0 && sPgCab <= 2) {
-                snprintf(status, sizeof(status), "%s", LT(sTrCable[sPgCab]));
-            }
+        } else if (sPage == PG_TV && sVal[OPT_TVOUT] == 0 && !sTvAcc && psp_opt_tv_ready()) {
+            snprintf(status, sizeof(status), "%s", LT(sTrCable[0])); /* the page's rows are grey: it says why on any of them (no cable) */
         }
     }
     if (sPage == PG_CTRL && rows[sSel] >= ROW_BIND0 && rows[sSel] < ROW_BIND0 + NUM_BINDS && sCapture >= 0) {
@@ -2112,29 +2223,40 @@ static void psp_opt_draw(void) {
         ndl += psp_opt_wrap(db, &dl[ndl], 3 - ndl, DESC_W - 32); /* (16 of margin on each side) */
     }
 
-    /* boxes: the list / panel, the cursor bar and the description box */
-    if (isMain) {
-        /* (5 of margin above the first bar and below the last one) */
-        psp_opt_box(160 - MAIN_BW / 2, MAIN_TOP, MAIN_BW, MAIN_RH * (n - 1) + BAR_H + 10, 10, 20, 50, 190);
-        psp_opt_box(160 - MAIN_BW / 2 + 5, MAIN_TOP - 5 - MAIN_RH * sSel, MAIN_BW - 10, BAR_H, 150, 115, 0, 230);
-    } else {
-        psp_opt_box(PANEL_X, PANEL_TOP, PANEL_W, PANEL_RH * (nv - 1) + BAR_H + 10, 10, 20, 50, 190);
-        psp_opt_box(PANEL_X + 5, PANEL_TOP - 5 - PANEL_RH * (sSel - sScroll), PANEL_W - 10, BAR_H, 150, 115, 0, 230);
-        if (ndl > 0) {
-            psp_opt_box(DESC_X, DESC_TOP, DESC_W, DESC_H, 0, 0, 0, 170);
+    /* boxes: the list / panel, the cursor bar (it glides to the row and pulses) and the description box */
+    {
+        const u8 barA = (u8) (205.0f + 25.0f * sinf((f32) sAnimT / 8.0f));
+        if (isMain) {
+            /* (5 of margin above the first bar and below the last one) */
+            psp_opt_box(160 - MAIN_BW / 2, MAIN_TOP, MAIN_BW, MAIN_RH * (n - 1) + BAR_H + 10, 10, 20, 50, 190);
+            psp_opt_box(160 - MAIN_BW / 2 + 5, MAIN_TOP - 5 - psp_opt_round(MAIN_RH * sBarF), MAIN_BW - 10, BAR_H, 150, 115, 0, barA);
+        } else {
+            f32 rel = sBarF - sScrollF;
+            rel = (rel < 0.0f) ? 0.0f : ((rel > (f32) (nv - 1)) ? (f32) (nv - 1) : rel);
+            psp_opt_box(PANEL_X, PANEL_TOP, PANEL_W, PANEL_RH * (nv - 1) + BAR_H + 10, 10, 20, 50, 190);
+            psp_opt_box(PANEL_X + 5, PANEL_TOP - 5 - psp_opt_round(PANEL_RH * rel), PANEL_W - 10, BAR_H, 150, 115, 0, barA);
+            if (ndl > 0) {
+                psp_opt_box(DESC_X, DESC_TOP, DESC_W, DESC_H, 0, 0, 0, 170);
+            }
         }
     }
 
+    bob = sinf((f32) sAnimT / 8.0f);
     gSPDisplayList(gDisplayListHead++, dl_ia_text_begin);
 #if !defined(VERSION_JP) && !defined(VERSION_SH)
     if (tab) {
-        /* a category page: < and > at the sides of the title (L and R go to the previous / next page) */
+        /* a section's page: < and > at the sides of the title, bobbing outwards, on the sides L and R can go to */
         u8 l[4], r[4];
         const int half = (int) strlen(LT(sTrTitle[sPage])) * 6;
+        const int b = psp_opt_round((bob < 0.0f ? -bob : bob) * 4.0f);
         psp_opt_str(l, "<", sizeof(l));
         psp_opt_str(r, ">", sizeof(r));
-        psp_opt_print(160 - half - 16, 186, l, 255, 255, 255, 1.0f);
-        psp_opt_print(160 + half + 9, 186, r, 255, 255, 255, 1.0f);
+        if (tabi > 0) {
+            psp_opt_print(160 - half - 16 - b + tshk, 186, l, 255, 255, 255, 1.0f);
+        }
+        if (tabi < ntab - 1) {
+            psp_opt_print(160 + half + 9 + b + tshk, 186, r, 255, 255, 255, 1.0f);
+        }
     }
 #endif
     if (isMain) {
@@ -2142,18 +2264,33 @@ static void psp_opt_draw(void) {
             const int y = MAIN_TOP - 5 - TEXT_TO_BAR - MAIN_RH * i;
             const int g = psp_opt_row_grey(rows[i]);
             const u8 c = g ? 120 : 255;
+            const int shx = (i == sSel) ? psp_opt_round(sinf((f32) sAnimT * 2.4f) * sRowShake * 4.0f) : 0;
             psp_opt_str(lab, psp_opt_label(rows[i]), sizeof(lab));
-            psp_opt_print(160 - psp_opt_width(lab) / 2, y, lab, c, c, (rows[i] == ROW_EXITTITLE && sExitConfirm > 0) ? 80 : c, 1.0f);
+            psp_opt_print(160 - psp_opt_width(lab) / 2 + shx, y, lab, c, c, (rows[i] == ROW_EXITTITLE && sExitConfirm > 0) ? 80 : c, 1.0f);
         }
     } else {
+        /* the rows in view (while scrolling, the one leaving and the one coming in are drawn too, fading out at the panel's edges) */
+        int i0 = (int) sScrollF - 1, i1 = (int) sScrollF + nv + 1;
+        i0 = (i0 < 0) ? 0 : i0;
+        i1 = (i1 > n) ? n : i1;
         psp_opt_str(sep, (psp_opt_lang() == LANG_JP) ? " " : ": ", sizeof(sep));
-        for (i = sScroll; i < sScroll + nv && i < n; i++) {
+        for (i = i0; i < i1; i++) {
             const int row = rows[i];
-            const int y = PANEL_TOP - 5 - TEXT_TO_BAR - PANEL_RH * (i - sScroll);
+            const f32 rel = (f32) i - sScrollF;
             const int g = psp_opt_row_grey(row);
             const u8 lc = g ? 120 : 255;
+            const int shx = (i == sSel) ? psp_opt_round(sinf((f32) sAnimT * 2.4f) * sRowShake * 4.0f) : 0;
+            const int vy = (i == sSel) ? psp_opt_round(sValShake * 3.0f) : 0; /* a value that just changed hops */
+            int y;
+            f32 rf;
             s16 x0, tw;
             f32 sx = 1.0f;
+            if (rel <= -0.5f || rel >= (f32) nv - 0.5f) {
+                continue; /* (gone half a row past the panel's edge) */
+            }
+            rf = (rel < 0.0f) ? 1.0f + 2.0f * rel : ((rel > (f32) (nv - 1)) ? 1.0f - 2.0f * (rel - (f32) (nv - 1)) : 1.0f);
+            sTextA = (u8) ((f32) baseA * rf);
+            y = PANEL_TOP - 5 - TEXT_TO_BAR - psp_opt_round(PANEL_RH * rel);
             if (IS_PACK_ROW(row)) {
                 /* a pack: its name, and the one in use says so in green */
                 const int inUse = (row - ROW_PACK0 == sVal[OPT_TEXPACK]);
@@ -2165,16 +2302,16 @@ static void psp_opt_draw(void) {
                 if (tw > ROW_TEXT_MAXW) {
                     sx = (f32) ROW_TEXT_MAXW / tw;
                 }
-                x0 = 160 - (s16) (tw * sx) / 2;
+                x0 = 160 - (s16) (tw * sx) / 2 + shx;
                 psp_opt_print(x0, y, lab, lc, lc, lc, sx);
-                psp_opt_print(x0 + (s16) (psp_opt_width(lab) * sx), y, val, 100, 230, 100, sx);
+                psp_opt_print(x0 + (s16) (psp_opt_width(lab) * sx), y + vy, val, 100, 230, 100, sx);
             } else if (psp_opt_is_action(row)) {
                 psp_opt_str(lab, psp_opt_label(row), sizeof(lab));
                 tw = psp_opt_width(lab);
                 if (tw > ROW_TEXT_MAXW) {
                     sx = (f32) ROW_TEXT_MAXW / tw;
                 }
-                psp_opt_print(160 - (s16) (tw * sx) / 2, y, lab, lc, lc, lc, sx);
+                psp_opt_print(160 - (s16) (tw * sx) / 2 + shx, y, lab, lc, lc, lc, sx);
             } else {
                 const char *v = psp_opt_value_text(row);
                 u8 vc[3];
@@ -2188,9 +2325,9 @@ static void psp_opt_draw(void) {
                 if (tw > ROW_TEXT_MAXW) {
                     sx = (f32) ROW_TEXT_MAXW / tw;
                 }
-                x0 = 160 - (s16) (tw * sx) / 2;
+                x0 = 160 - (s16) (tw * sx) / 2 + shx;
                 psp_opt_print(x0, y, lab, lc, lc, lc, sx);
-                psp_opt_print(x0 + (s16) ((wl + ws) * sx), y, val, vc[0], vc[1], vc[2], sx);
+                psp_opt_print(x0 + (s16) ((wl + ws) * sx), y + vy, val, vc[0], vc[1], vc[2], sx);
 #if !defined(VERSION_JP) && !defined(VERSION_SH)
                 if (i == sSel) {
                     /* arrows at the sides of the selected row: only the one on the side you can go to appears */
@@ -2207,16 +2344,18 @@ static void psp_opt_draw(void) {
 #endif
             }
         }
+        sTextA = baseA;
 #if !defined(VERSION_JP) && !defined(VERSION_SH)
-        /* up/down arrows at the right of the panel: there are more rows in that direction */
+        /* up/down arrows at the right of the panel (bobbing): there are more rows in that direction */
         if (n > nv) {
             u8 up[2] = { 0x50, 0xFF };
             u8 dn[2] = { 0x51, 0xFF };
+            const int b = psp_opt_round(bob * 2.0f);
             if (sScroll > 0) {
-                psp_opt_print(PANEL_X + PANEL_W - 15, PANEL_TOP - 5 - TEXT_TO_BAR, up, 255, 255, 255, 1.0f);
+                psp_opt_print(PANEL_X + PANEL_W - 15, PANEL_TOP - 5 - TEXT_TO_BAR + b, up, 255, 255, 255, 1.0f);
             }
             if (sScroll < n - nv) {
-                psp_opt_print(PANEL_X + PANEL_W - 15, PANEL_TOP - 5 - TEXT_TO_BAR - PANEL_RH * (nv - 1), dn, 255, 255, 255, 1.0f);
+                psp_opt_print(PANEL_X + PANEL_W - 15, PANEL_TOP - 5 - TEXT_TO_BAR - PANEL_RH * (nv - 1) - b, dn, 255, 255, 255, 1.0f);
             }
         }
 #endif
@@ -2229,23 +2368,33 @@ static void psp_opt_draw(void) {
                           isSt ? ((stCol == 1) ? 90 : 80) : 215, 1.0f);
         }
     }
-    psp_opt_text(48, 9, LT(sTrBack), 0); /* bottom left corner */
+    /* the corner texts stay where they are (the slide is taken off) */
+    sTextA = 255;
+    psp_opt_text(48 - ax, 9 - ay, LT(sTrBack), 0); /* bottom left corner */
     if (tab) {
-        psp_opt_text(272, 9, LT(sTrLRPage), 0); /* bottom right corner */
+        psp_opt_text(272 - ax, 9 - ay, LT(sTrLRPage), 0); /* bottom right corner */
     }
+    sTextA = baseA;
     gSPDisplayList(gDisplayListHead++, dl_ia_text_end);
 #if defined(VERSION_JP) || defined(VERSION_SH)
     /* the Japanese font has no arrows: they are drawn with stacked boxes (6 px triangles) */
     if (tab) {
         const int half = (int) ((f32) psp_opt_width(title) * 0.9f);
-        psp_opt_tri(0, 160 - half - 14, 193);
-        psp_opt_tri(1, 160 + half + 8, 193);
+        const int b = psp_opt_round((bob < 0.0f ? -bob : bob) * 4.0f);
+        if (tabi > 0) {
+            psp_opt_tri(0, 160 - half - 14 - b + tshk, 193);
+        }
+        if (tabi < ntab - 1) {
+            psp_opt_tri(1, 160 + half + 8 + b + tshk, 193);
+        }
     }
     if (!isMain) {
         const int row = rows[sSel];
-        if (!psp_opt_is_action(row)) {
+        const f32 rel = (f32) sSel - sScrollF;
+        if (!psp_opt_is_action(row) && rel > -0.5f && rel < (f32) nv - 0.5f) {
             /* (measured again: the same width the row was drawn with) */
-            const int y = PANEL_TOP - 5 - TEXT_TO_BAR - PANEL_RH * (sSel - sScroll);
+            const int y = PANEL_TOP - 5 - TEXT_TO_BAR - psp_opt_round(PANEL_RH * rel);
+            const int shx = psp_opt_round(sinf((f32) sAnimT * 2.4f) * sRowShake * 4.0f);
             s16 tw;
             f32 sx = 1.0f;
             psp_opt_str(lab, psp_opt_label(row), sizeof(lab));
@@ -2255,22 +2404,25 @@ static void psp_opt_draw(void) {
                 sx = (f32) ROW_TEXT_MAXW / tw;
             }
             if (psp_opt_can_dec(row)) {
-                psp_opt_tri(0, 160 - (s16) (tw * sx) / 2 - 11, y + 9);
+                psp_opt_tri(0, 160 - (s16) (tw * sx) / 2 - 11 + shx, y + 9);
             }
             if (psp_opt_can_inc(row)) {
-                psp_opt_tri(1, 160 + (s16) (tw * sx) / 2 + 5, y + 9);
+                psp_opt_tri(1, 160 + (s16) (tw * sx) / 2 + 5 + shx, y + 9);
             }
         }
         if (n > nv) {
+            const int b = psp_opt_round(bob * 2.0f);
             if (sScroll > 0) {
-                psp_opt_tri(2, PANEL_X + PANEL_W - 14, PANEL_TOP - 12);
+                psp_opt_tri(2, PANEL_X + PANEL_W - 14, PANEL_TOP - 12 + b);
             }
             if (sScroll < n - nv) {
-                psp_opt_tri(3, PANEL_X + PANEL_W - 14, PANEL_TOP - 12 - PANEL_RH * (nv - 1));
+                psp_opt_tri(3, PANEL_X + PANEL_W - 14, PANEL_TOP - 12 - PANEL_RH * (nv - 1) - b);
             }
         }
     }
 #endif
+    gSPPopMatrix(gDisplayListHead++, G_MTX_MODELVIEW);
+    sTextA = 255;
 }
 
 /* "SOUND: CPU / ME": which processor synthesizes the audio (the main CPU or the Media Engine). It is drawn on both pauses (castle and levels) only if
@@ -2821,7 +2973,8 @@ static int psp_opt_closed_frame(struct Controller *c) {
 }
 
 static void psp_opt_enter_page(int page, int sel) {
-    if (page == PG_DISPLAY) {
+    const int old = sPage;
+    if (page == PG_TV || page == PG_AUDIO) {
         (void) psp_dve_probe(); /* loads the TV module (only once) to know whether the "TV Output" row can be used */
     }
     sPage = page;
@@ -2831,6 +2984,11 @@ static void psp_opt_enter_page(int page, int sel) {
         sScroll = sSel - (PAGE_VIS - 1);
     }
     sPrevX = sPrevY = sTimeX = sTimeY = 0;
+    /* the new page slides in: from above going back to the main list, from below going into a section (L / R set their own slide) */
+    psp_opt_anim_snap();
+    sAnimFade = 1;
+    sAnimX = 0.0f;
+    sAnimY = (page == PG_MAIN) ? ANIM_SLIDE_SEC : ((old == PG_MAIN) ? -ANIM_SLIDE_SEC : -ANIM_SLIDE_SEC * 0.67f);
     play_sound(SOUND_MENU_CHANGE_SELECT, gDefaultSoundArgs);
 }
 
@@ -2851,6 +3009,11 @@ static void psp_opt_enter_tab(int page) {
         sel = (sVal[OPT_TEXPACK] < PACK_ROWS) ? sVal[OPT_TEXPACK] : 0;
     }
     psp_opt_enter_page(page, sel);
+}
+
+/* 1 = the Options menu is open on the pause screen (the HUD leaves the top middle to its title) */
+int psp_options_pause_is_open(void) {
+    return sOpen;
 }
 
 int psp_options_pause_frame(int can_open) {
@@ -2886,6 +3049,10 @@ int psp_options_pause_frame(int can_open) {
         sWaitRelease = 0;
         sPrevX = sPrevY = sTimeX = sTimeY = 0;
         sPrevRaw = gPspRawButtons; /* what is being pressed on opening (the R) does not count */
+        psp_opt_anim_snap();
+        sAnimFade = 0;
+        sAnimX = 0.0f;
+        sAnimY = -ANIM_SLIDE_OPEN; /* it slides in from below the screen */
         sVal[OPT_SHOWFPS] = gRenderFPS ? 1 : 0;
         sSndMode = save_file_get_sound_mode();
         if (sSndMode > 2) {
@@ -2906,13 +3073,7 @@ int psp_options_pause_frame(int can_open) {
         sSel = (int) sizeof(sPgMainSolo) - 1;
     }
 #endif
-    if (sPage == PG_TV && !sTvAcc) {
-        /* the cable was removed with the TV off: leaves the TV page for Display */
-        sPage = PG_DISPLAY;
-        sSel = psp_opt_row_index(sPgDisplay, (int) sizeof(sPgDisplay), ROW_TVPAGE);
-        /* the cursor stays on the TV Settings row (greyed out) so "No cable" can be read */
-        sScroll = (sSel > PAGE_VIS - 1) ? sSel - (PAGE_VIS - 1) : 0;
-    }
+    /* (the TV Output page opens without a cable too: its rows are grey and the description box says why) */
 
     raw = gPspRawButtons;
     pressed = raw & ~sPrevRaw;
@@ -2955,9 +3116,21 @@ int psp_options_pause_frame(int can_open) {
             gfx_scegu_tv_cancel();
         }
     } else {
-        if (psp_opt_tab_index(sPage) >= 0 && (pressed & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER))) {
-            /* L / R: the previous / next tab (wraps around). On the tabs the R button does not close the menu: START does, and B goes back to the list. */
-            psp_opt_enter_tab(psp_opt_tab_step((pressed & PSP_CTRL_RTRIGGER) ? 1 : -1));
+        const int tvL = (sPage == PG_TV && psp_opt_page_rows(&n)[sSel] == OPT_TVOUT && psp_opt_tv_ready() && sVal[OPT_TVOUT] > 0
+                         && (pressed & PSP_CTRL_LTRIGGER)); /* (there L reconnects the TV, see below) */
+        if (psp_opt_tab_index(sPage) >= 0 && (pressed & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)) && !tvL) {
+            /* L / R: the previous / next page of the section; at the first / last one the title shakes (no wrap-around). In a section the R button
+             * does not close the menu: START does, and B goes back to the list. */
+            const int dir = (pressed & PSP_CTRL_RTRIGGER) ? 1 : -1;
+            const int pg = psp_opt_tab_step(dir);
+            if (pg >= 0) {
+                psp_opt_enter_tab(pg);
+                sAnimY = 0.0f;
+                sAnimX = ANIM_SLIDE_TAB * (f32) dir; /* it comes from the side of the button */
+            } else if (psp_opt_tab_count() > 1) {
+                sTitleShake = 1.0f;
+                play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs);
+            }
             psp_opt_draw();
             return 1;
         }
@@ -2970,14 +3143,13 @@ int psp_options_pause_frame(int can_open) {
                 psp_opt_close();
                 return psp_opt_closed_frame(c);
             }
-            if (sPage == PG_TV) {
-                psp_opt_enter_page(PG_DISPLAY, psp_opt_row_index(sPgDisplay, (int) sizeof(sPgDisplay), ROW_TVPAGE)); /* from the TV page it goes back to Display, on the TV row */
 #if PSP_NETPLAY
-            } else if (sPage == PG_RULES) {
+            if (sPage == PG_RULES) {
                 psp_opt_enter_page(PG_NET, psp_opt_row_index(sPgNet, (int) sizeof(sPgNet), ROW_NETRULES));
+            } else
 #endif
-            } else {
-                psp_opt_back_to_main(psp_opt_page_entry(sPage)); /* the entry of the page being left */
+            {
+                psp_opt_back_to_main(psp_opt_page_entry(sPage)); /* the section's row on the main list */
             }
             psp_opt_draw();
             return 1;
@@ -3000,10 +3172,21 @@ int psp_options_pause_frame(int can_open) {
             }
         }
         if (dx != 0) {
-            if (psp_opt_row_grey(rows[sSel]) && !psp_opt_is_action(rows[sSel]) && rows[sSel] != OPT_TVOUT) {
+            const int row = rows[sSel];
+            if (psp_opt_row_grey(row) && !psp_opt_is_action(row) && row != OPT_TVOUT) {
                 play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs); /* greyed out: it cannot be changed now (TV Output says why itself) */
+                sRowShake = 1.0f;
+            } else if (psp_opt_is_action(row) || (row >= ROW_BIND0 && row < ROW_BIND0 + NUM_BINDS)) {
+                psp_opt_change(row, dx, 0); /* (left / right do nothing there) */
             } else {
-                psp_opt_change(rows[sSel], dx, 0);
+                char before[64];
+                snprintf(before, sizeof(before), "%s", psp_opt_value_text(row));
+                psp_opt_change(row, dx, 0);
+                if (strcmp(before, psp_opt_value_text(row)) != 0) {
+                    sValShake = 1.0f; /* the new value hops */
+                } else {
+                    sRowShake = 1.0f; /* the first / last value (or one that can't be picked now): the row shakes */
+                }
             }
         }
         if ((pressed & PSP_CTRL_LTRIGGER) && rows[sSel] == OPT_TVOUT && psp_opt_tv_ready() && sVal[OPT_TVOUT] > 0) {
@@ -3012,7 +3195,11 @@ int psp_options_pause_frame(int can_open) {
         }
         if (pressed & configKeyA) {
             const int row = rows[sSel];
-            if (row == ROW_VIDEO) {
+            if (row == ROW_SECSYS) {
+                psp_opt_enter_tab(sSecSys[0]);
+            } else if (row == ROW_SECGAME) {
+                psp_opt_enter_tab(sSecGame[0]);
+            } else if (row == ROW_VIDEO) {
                 psp_opt_enter_page(PG_VIDEO, 0);
             } else if (row == ROW_DISPLAY) {
                 psp_opt_enter_page(PG_DISPLAY, 0);

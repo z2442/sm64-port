@@ -238,22 +238,25 @@ Alles lässt sich im Optionsmenü ändern.
 | Steuerkreuz / Stick **hoch–runter** | Zwischen Optionen wechseln |
 | Steuerkreuz **links–rechts** oder **A** | Wert ändern / Seite öffnen |
 | **B** | Zurück |
-| **L** / **R** | Vorherige / nächste Kategorie (auf einer Seite) |
+| **L** / **R** | Vorherige / nächste Seite desselben Bereichs |
 | **Start** (oder **R** in der ersten Liste) | Menü schließen (und alles speichern) |
 
 A, B, R und Start sind die Tasten des Spiels: Das Menü folgt Ihrer Tastenbelegung (standardmäßig ist A **✕** und B **□**).
 
 **Seiten**
 
-Der erste Bildschirm ist eine kurze Liste von Kategorien: mit **A** öffnen Sie deren Seite. Auf einer Seite springen **L** / **R** zur vorherigen / nächsten Kategorie, und ein Kasten unten erklärt die gewählte Option. Jede Seite endet mit einem eigenen *Reset to Defaults*.
+Der erste Bildschirm ist eine kurze Liste: **System Settings**, **Game Settings**, **Controls** (und **Multiplayer** in einem Raum) und **Exit to Title**. Mit **A** öffnen Sie einen Eintrag; darin blättern **L** / **R** durch seine Seiten (sie halten an der ersten und der letzten) und **B** führt zurück zur Liste. Ein Kasten unten erklärt die gewählte Option. Jede Seite endet mit einem eigenen *Reset to Defaults*.
 
-- **Graphics** — FPS Limit (30 / 60), Frame Pacing (*Keep FPS* / *Keep Speed*), Object Distance und Far Distance (100 %–300 %), Object Culling (*Original* / *Vertical*).
-- **Display** — 4:3 HUD, FPS Counter, **TV Settings** (Unterseite, Videokabel nötig).
-- **Audio** — Music Volume und Effects Volume, von 0 bis 100 (100 ist die Originallautstärke des Spiels), Sound Mode (Stereo, Mono oder Headset) und Show Sound CPU. Sound Mode ist dieselbe Einstellung wie im Dateiauswahlbildschirm (sie steht im Spielstand; eine Änderung an einer Stelle gilt für beide).
+- **System Settings** — zwei Seiten:
+  - **Audio** — Music Volume und Effects Volume, von 0 bis 100 (100 ist die Originallautstärke des Spiels), Sound Mode (Stereo, Mono oder Headset) und Show Sound CPU. Sound Mode ist dieselbe Einstellung wie im Dateiauswahlbildschirm (sie steht im Spielstand; eine Änderung an einer Stelle gilt für beide).
+  - **TV Output** — Videokabel nötig (PSP-2000 / 3000). Ohne Kabel öffnet sich die Seite trotzdem, ausgegraut, und zeigt *No cable*.
+- **Game Settings** — vier Seiten:
+  - **Graphics** — FPS Limit (30 / 60), Frame Pacing (*Keep FPS* / *Keep Speed*), Object Distance und Far Distance (100 %–300 %), Object Culling (*Original* / *Vertical*).
+  - **Gameplay** — optionale Änderungen an den Originalregeln, standardmäßig alle *Off*: Stay in Level After Star, Pause Anywhere, Skip Intro Cutscene, Exit Course Anytime, Keep Cap, No Fall Damage, Infinite Lives. In einem Mehrspieler-Raum gelten die Raumregeln (die Zeilen sind grau).
+  - **HUD** — 4:3 HUD, Always Show Health (die Energieanzeige bleibt auch voll sichtbar), Hide HUD (keine Leben, Münzen, Sterne oder Energie beim Spielen; der Pausebildschirm zeigt sie weiter), FPS Counter.
+  - **Packs** — *Original textures* oder eines der Pakete im Ordner `texpacks` neben `EBOOT.PBP` (Texturpakete der PC-Ports, ihre PNGs wie heruntergeladen). Beim aktiven Paket steht *(In use)*.
 - **Controls** — Taste auswählen und **A** drücken; der Bildschirm zeigt „Press a button“ – drücken Sie die gewünschte PSP-Taste (es wartet etwa 5 Sekunden).
   War diese Taste schon einer anderen Aktion zugeordnet, werden beide getauscht. Außerdem: Stick Deadzone.
-- **Gameplay** — optionale Änderungen an den Originalregeln, standardmäßig alle *Off*: Stay in Level After Star, Pause Anywhere, Skip Intro Cutscene, Exit Course Anytime, Keep Cap.
-- **Texture Packs** — *Original textures* oder eines der Pakete im Ordner `texpacks` neben `EBOOT.PBP` (Texturpakete der PC-Ports, ihre PNGs wie heruntergeladen). Beim aktiven Paket steht *(In use)*.
 - **Multiplayer** — nur in einem Raum: Ihr Charakter, die Raumregeln (der Host legt sie fest, die anderen können sie lesen) und Leave Room.
 - **Exit to Title** (letzte Zeile der Liste) — kehrt zu Marios Kopf zurück, dem Startbildschirm des Spiels. Zum Bestätigen **A** einmal und dann noch einmal drücken. In einem Mehrspieler-Raum ist der Eintrag grau (zuerst den Raum verlassen).
 
@@ -388,7 +391,7 @@ Pull Requests sind willkommen. Bei größeren Änderungen eröffnen Sie bitte zu
 - **ghurone / Sonic-R-PSP** — die Ideen des zwischengespeicherten Vertex-Arenas und, das seitliche Clipping vom GE erledigen zu lassen, sowie der Hinweis zu den Compiler-Flags stammen aus ihrer Sonic-R-Portierung für die PSP.
 - **beckerd ([psp_mk64_portable](https://github.com/beckerd/psp_mk64_portable)) und JustKidding23 ([Ocarina-of-Time-PSP](https://github.com/JustKidding23/Ocarina-of-Time-PSP), basierend auf [z2442/oot-PSP](https://github.com/z2442/oot-PSP))** — die Idee, keine Spieldaten auszuliefern und sie beim ersten Start auf der PSP aus der ROM des Spielers zu erzeugen, stammt von diesen beiden PSP-Portierungen (Mario Kart 64 und Ocarina of Time). Der Installer in diesem Repository (`psp/installer/`) ist eine eigenständige Implementierung: Er baut `SM64.PRX` aus einer Vorlage und einem Manifest neu auf.
 - **sm64coopdx / sm64ex-coop** — Referenz für das Design des Mehrspielers (Synchronisation, Menüs, Hinweise, Raumeinstellungen) und Quelle der für diese Portierung angepassten Figuren-Assets (Luigi, Toad, Waluigi und Wario): Modelle und Texturen, HUD-Köpfe, Sound-Banks und Sprachsamples. Die Sprachausgaben werden dort Andrat (Luigi, auch für Waluigi verwendet), Dark the Eagle (Wario) und Ninten_King_64 (Toad) zugeschrieben. sm64coopdx baut auf sm64ex-coop (djoslin0 und Mitwirkende) und DynOS (PeachyPeach) auf. Diese Assets gehören ihren jeweiligen Urhebern und fallen nicht unter die Lizenz dieses Projekts; sie sind enthalten, weil der Mehrspieler sie braucht. sm64coopdx veröffentlicht keine Lizenz für sie: Wenn Sie einer ihrer Urheber sind und sie entfernt oder anders genannt haben möchten, eröffnen Sie ein Issue.
-- **SM64 Plus (Mors / MorsGames)** — die Idee für den Aufbau des Optionsmenüs (eine kurze Liste von Kategorien, jede mit einer Seite, die die gewählte Option erklärt) und für Exit Course Anytime (dort *Leave Any Time*). Es stammen kein Code, kein Text und keine Grafik aus SM64 Plus: Dieses Menü ist von Grund auf neu geschrieben, mit dem Textfenster und den Schriften des Spiels selbst.
+- **SM64 Plus (Mors / MorsGames)** — die Idee für den Aufbau des Optionsmenüs (eine kurze Liste von Kategorien, jede mit einer Seite, die die gewählte Option erklärt) und für diese Optionen: Exit Course Anytime (dort *Leave Any Time*), No Fall Damage, Infinite Lives, Always Show Health und Hide HUD. Es stammen kein Code, kein Text und keine Grafik aus SM64 Plus: Dieses Menü ist von Grund auf neu geschrieben, mit dem Textfenster und den Schriften des Spiels selbst.
 - **Ship of Harkinian (HarbourMasters)** — die C-Version des neueren N64-Audio-Microcodes, den die Shindou-Sound-Engine verwendet (`src/sh/audio/mixer_sh.c`), ist aus dessen `mixer.c` übernommen, das selbst aus dem Mixer von sm64-port hervorging.
 - **sm64ex** — der Aufbau der Texturpakete der PC-Ports (PNG-Dateien mit den Namen der Spieltexturen in einem Ordner `gfx`), den die Texturpaket-Unterstützung liest. Die Pakete selbst sind nicht enthalten und gehören ihren Autoren.
 - **stb_image (Sean Barrett und Mitwirkende)** und **zlib (Jean-loup Gailly und Mark Adler)** — das Dekodieren der PNGs der Texturpakete: `src/pc/gfx/stb/stb_image.h` (Public Domain / MIT) und die zlib aus der pspdev-Toolchain (zlib-Lizenz).

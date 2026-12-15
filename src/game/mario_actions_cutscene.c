@@ -29,6 +29,7 @@
 #include "sound_init.h"
 #include "thread6.h"
 #include "pc/psp_netplay.h"
+#include "psp_options.h"
 
 // TODO: put this elsewhere
 enum SaveOption { SAVE_OPT_SAVE_AND_CONTINUE = 1, SAVE_OPT_SAVE_AND_QUIT, SAVE_OPT_CONTINUE_DONT_SAVE };
@@ -1184,7 +1185,7 @@ s32 act_death_exit(struct MarioState *m) {
 #ifdef VERSION_SH
         queue_rumble_data(5, 80);
 #endif
-        if (m->numLives > 0) { /* (never below 0: with none left a death is a Game Over before this) */
+        if (m->numLives > 0 && !psp_opt_gp(PSP_GP_INFLIVES)) { /* (never below 0: with none left a death is a Game Over before this) */
             m->numLives--;
         }
         // restore 7.75 units of health
@@ -1202,7 +1203,7 @@ s32 act_unused_death_exit(struct MarioState *m) {
 #else
         play_sound(SOUND_MARIO_OOOF2, m->marioObj->header.gfx.cameraToObject);
 #endif
-        if (m->numLives > 0) { /* (never below 0: with none left a death is a Game Over before this) */
+        if (m->numLives > 0 && !psp_opt_gp(PSP_GP_INFLIVES)) { /* (never below 0: with none left a death is a Game Over before this) */
             m->numLives--;
         }
         // restore 7.75 units of health
@@ -1223,7 +1224,7 @@ s32 act_falling_death_exit(struct MarioState *m) {
 #ifdef VERSION_SH
         queue_rumble_data(5, 80);
 #endif
-        if (m->numLives > 0) { /* (never below 0: with none left a death is a Game Over before this) */
+        if (m->numLives > 0 && !psp_opt_gp(PSP_GP_INFLIVES)) { /* (never below 0: with none left a death is a Game Over before this) */
             m->numLives--;
         }
         // restore 7.75 units of health
@@ -1272,7 +1273,7 @@ s32 act_special_death_exit(struct MarioState *m) {
 #ifdef VERSION_SH
         queue_rumble_data(5, 80);
 #endif
-        if (m->numLives > 0) { /* (never below 0: with none left a death is a Game Over before this) */
+        if (m->numLives > 0 && !psp_opt_gp(PSP_GP_INFLIVES)) { /* (never below 0: with none left a death is a Game Over before this) */
             m->numLives--;
         }
         m->healCounter = 31;

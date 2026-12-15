@@ -14,6 +14,7 @@
 #include "mario_step.h"
 #include "save_file.h"
 #include "thread6.h"
+#include "psp_options.h"
 
 void play_flip_sounds(struct MarioState *m, s16 frame1, s16 frame2, s16 frame3) {
     s32 animFrame = m->marioObj->header.gfx.unk38.animFrame;
@@ -77,7 +78,8 @@ s32 check_fall_damage(struct MarioState *m, u32 hardFallAction) {
 
 #pragma GCC diagnostic pop
 
-    if (m->action != ACT_TWIRLING && m->floor->type != SURFACE_BURNING) {
+    /* No Fall Damage (an idea from SM64 Plus): the fall is only a normal landing. Getting stuck in sand or snow stays. */
+    if (m->action != ACT_TWIRLING && m->floor->type != SURFACE_BURNING && !psp_opt_gp(PSP_GP_NOFALL)) {
         if (m->vel[1] < -55.0f) {
             if (fallHeight > 3000.0f) {
                 m->hurtCounter += (m->flags & MARIO_CAP_ON_HEAD) ? 16 : 24;
