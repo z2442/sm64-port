@@ -13,7 +13,7 @@ und auf der PSP-Portierung von [z2442](https://github.com/z2442/sm64-port).
 
 - Wahl zwischen **30 oder 60 FPS**, mit Optionen für das Frame-Pacing.
 - Der Ton wird von der **Media Engine** der PSP (der zweiten CPU) erzeugt, wodurch die Haupt-CPU für das Spiel frei bleibt.
-- Ein **Optionsmenü im Spiel** (aus dem Pausenbildschirm zu öffnen) mit drei Seiten: **Grafik**, **Audio** (Musiklautstärke, Effektlautstärke und Tonmodus) und **Steuerung** (jede Taste frei belegbar).
+- Ein **Optionsmenü im Spiel** (aus dem Pausenbildschirm zu öffnen) mit einer Liste von Kategorien (Grafik, Anzeige, Audio, Steuerung, Gameplay, Texturpakete) und einer kurzen Erklärung zu jeder Option.
 - Alle Einstellungen stehen in **einer lesbaren Textdatei**, `sm64config.txt`, die Sie auch von Hand bearbeiten können.
 - Der Spielstand wird wie bei jedem normalen PSP-Spiel auf dem Memory Stick gespeichert.
 - **Vier Versionen aus demselben Code**: US, JP, EU (Englisch, Französisch und Deutsch, mit an den 16:9-Bildschirm der PSP angepasstem PAL-Layout) und Shindou. Siehe [Unterstützte Versionen](#unterstützte-versionen).
@@ -203,7 +203,7 @@ Der Installer zeigt seine Meldungen in der Sprache Ihrer PSP an (Englisch, Franz
 
 ### Optional: TV-Ausgang (experimentell)
 
-Das Spiel kann sein Bild über das Videokabel der PSP an einen Fernseher senden. Das funktioniert nur auf der **PSP-2000 / 3000** (auf PSP-1000 und PSP Street (E1000), die keinen TV-Ausgang haben, ist er abgeschaltet, ebenso auf der **PSP Go**: Die Go hat zwar einen eigenen TV-Ausgang, er konnte dort aber nicht getestet werden, deshalb bleibt er vorerst aus) und nutzt ein kleines Hilfsmodul, das bereits **in `SM64.PRX` enthalten** ist (es muss nichts weiter kopiert werden). Öffnen Sie **Options → Graphics → TV Settings** (die Seite öffnet sich nur bei angeschlossenem Videokabel) und stellen Sie **TV Output** auf **240p**, **480i** oder **480p** (**480p** erfordert ein *Component*-Kabel; **240p** und **480i** funktionieren auch mit einem Composite/AV-Kabel). Die Funktion ist **experimentell**: Sie wurde auf einer echten PSP-3000 mit Komponentenkabel und mit Composite/AV-Kabel getestet; **480p wurde nicht getestet** (der verwendete Fernseher unterstützt es nicht). Bleibt der Bildschirm schwarz, starten Sie das Spiel einfach neu: Hielt TV keine 5 Sekunden, stellt es TV Output beim nächsten Start selbst auf *Off*. Alle Details (Bildausschnitt, Overscan, vertikale Verschiebung, Grenzen, Ton mit Kabel, HOME-Taste) stehen in der [englischen README](README.md#optional-tv-output-experimental).
+Das Spiel kann sein Bild über das Videokabel der PSP an einen Fernseher senden. Das funktioniert nur auf der **PSP-2000 / 3000** (auf PSP-1000 und PSP Street (E1000), die keinen TV-Ausgang haben, ist er abgeschaltet, ebenso auf der **PSP Go**: Die Go hat zwar einen eigenen TV-Ausgang, er konnte dort aber nicht getestet werden, deshalb bleibt er vorerst aus) und nutzt ein kleines Hilfsmodul, das bereits **in `SM64.PRX` enthalten** ist (es muss nichts weiter kopiert werden). Öffnen Sie **Options → Display → TV Settings** (die Seite öffnet sich nur bei angeschlossenem Videokabel) und stellen Sie **TV Output** auf **240p**, **480i** oder **480p** (**480p** erfordert ein *Component*-Kabel; **240p** und **480i** funktionieren auch mit einem Composite/AV-Kabel). Die Funktion ist **experimentell**: Sie wurde auf einer echten PSP-3000 mit Komponentenkabel und mit Composite/AV-Kabel getestet; **480p wurde nicht getestet** (der verwendete Fernseher unterstützt es nicht). Bleibt der Bildschirm schwarz, starten Sie das Spiel einfach neu: Hielt TV keine 5 Sekunden, stellt es TV Output beim nächsten Start selbst auf *Off*. Alle Details (Bildausschnitt, Overscan, vertikale Verschiebung, Grenzen, Ton mit Kabel, HOME-Taste) stehen in der [englischen README](README.md#optional-tv-output-experimental).
 
 ### In PPSSPP (PC / Android)
 
@@ -238,17 +238,24 @@ Alles lässt sich im Optionsmenü ändern.
 | Steuerkreuz / Stick **hoch–runter** | Zwischen Optionen wechseln |
 | Steuerkreuz **links–rechts** oder **A** | Wert ändern / Seite öffnen |
 | **B** | Zurück |
-| **Start** oder **R** | Menü schließen (und alles speichern) |
+| **L** / **R** | Vorherige / nächste Kategorie (auf einer Seite) |
+| **Start** (oder **R** in der ersten Liste) | Menü schließen (und alles speichern) |
 
 A, B, R und Start sind die Tasten des Spiels: Das Menü folgt Ihrer Tastenbelegung (standardmäßig ist A **✕** und B **□**).
 
 **Seiten**
 
-- **Graphics** — FPS Limit (30 / 60), Frame Pacing (*Keep FPS* / *Keep Speed*), Object Distance und Far Distance (100 %–300 %), Object Culling (*Original* / *Vertical*), FPS Counter, Show Sound CPU, **TV Settings** (Unterseite, Videokabel nötig), Reset to Defaults.
-- **Audio** — Music Volume und Effects Volume, von 0 bis 100 (100 ist die Originallautstärke des Spiels), und Sound Mode: Stereo, Mono oder Headset. Sound Mode ist dieselbe Einstellung wie im Dateiauswahlbildschirm (sie steht im Spielstand; eine Änderung an einer Stelle gilt für beide).
+Der erste Bildschirm ist eine kurze Liste von Kategorien: mit **A** öffnen Sie deren Seite. Auf einer Seite springen **L** / **R** zur vorherigen / nächsten Kategorie, und ein Kasten unten erklärt die gewählte Option. Jede Seite endet mit einem eigenen *Reset to Defaults*.
+
+- **Graphics** — FPS Limit (30 / 60), Frame Pacing (*Keep FPS* / *Keep Speed*), Object Distance und Far Distance (100 %–300 %), Object Culling (*Original* / *Vertical*).
+- **Display** — 4:3 HUD, FPS Counter, **TV Settings** (Unterseite, Videokabel nötig).
+- **Audio** — Music Volume und Effects Volume, von 0 bis 100 (100 ist die Originallautstärke des Spiels), Sound Mode (Stereo, Mono oder Headset) und Show Sound CPU. Sound Mode ist dieselbe Einstellung wie im Dateiauswahlbildschirm (sie steht im Spielstand; eine Änderung an einer Stelle gilt für beide).
 - **Controls** — Taste auswählen und **A** drücken; der Bildschirm zeigt „Press a button“ – drücken Sie die gewünschte PSP-Taste (es wartet etwa 5 Sekunden).
-  War diese Taste schon einer anderen Aktion zugeordnet, werden beide getauscht. Außerdem: Stick Deadzone und Reset to Defaults.
-- **Exit to Title** (letzte Zeile der ersten Seite) — kehrt zu Marios Kopf zurück, dem Startbildschirm des Spiels. Zum Bestätigen **A** einmal und dann noch einmal drücken. In einem Mehrspieler-Raum ist der Eintrag grau (zuerst den Raum verlassen).
+  War diese Taste schon einer anderen Aktion zugeordnet, werden beide getauscht. Außerdem: Stick Deadzone.
+- **Gameplay** — optionale Änderungen an den Originalregeln, standardmäßig alle *Off*: Stay in Level After Star, Pause Anywhere, Skip Intro Cutscene, Exit Course Anytime, Keep Cap.
+- **Texture Packs** — *Original textures* oder eines der Pakete im Ordner `texpacks` neben `EBOOT.PBP` (Texturpakete der PC-Ports, ihre PNGs wie heruntergeladen). Beim aktiven Paket steht *(In use)*.
+- **Multiplayer** — nur in einem Raum: Ihr Charakter, die Raumregeln (der Host legt sie fest, die anderen können sie lesen) und Leave Room.
+- **Exit to Title** (letzte Zeile der Liste) — kehrt zu Marios Kopf zurück, dem Startbildschirm des Spiels. Zum Bestätigen **A** einmal und dann noch einmal drücken. In einem Mehrspieler-Raum ist der Eintrag grau (zuerst den Raum verlassen).
 
 (Das Menü ist auf Englisch.)
 
@@ -381,7 +388,10 @@ Pull Requests sind willkommen. Bei größeren Änderungen eröffnen Sie bitte zu
 - **ghurone / Sonic-R-PSP** — die Ideen des zwischengespeicherten Vertex-Arenas und, das seitliche Clipping vom GE erledigen zu lassen, sowie der Hinweis zu den Compiler-Flags stammen aus ihrer Sonic-R-Portierung für die PSP.
 - **beckerd ([psp_mk64_portable](https://github.com/beckerd/psp_mk64_portable)) und JustKidding23 ([Ocarina-of-Time-PSP](https://github.com/JustKidding23/Ocarina-of-Time-PSP), basierend auf [z2442/oot-PSP](https://github.com/z2442/oot-PSP))** — die Idee, keine Spieldaten auszuliefern und sie beim ersten Start auf der PSP aus der ROM des Spielers zu erzeugen, stammt von diesen beiden PSP-Portierungen (Mario Kart 64 und Ocarina of Time). Der Installer in diesem Repository (`psp/installer/`) ist eine eigenständige Implementierung: Er baut `SM64.PRX` aus einer Vorlage und einem Manifest neu auf.
 - **sm64coopdx / sm64ex-coop** — Referenz für das Design des Mehrspielers (Synchronisation, Menüs, Hinweise, Raumeinstellungen) und Quelle der für diese Portierung angepassten Figuren-Assets (Luigi, Toad, Waluigi und Wario): Modelle und Texturen, HUD-Köpfe, Sound-Banks und Sprachsamples. Die Sprachausgaben werden dort Andrat (Luigi, auch für Waluigi verwendet), Dark the Eagle (Wario) und Ninten_King_64 (Toad) zugeschrieben. sm64coopdx baut auf sm64ex-coop (djoslin0 und Mitwirkende) und DynOS (PeachyPeach) auf. Diese Assets gehören ihren jeweiligen Urhebern und fallen nicht unter die Lizenz dieses Projekts; sie sind enthalten, weil der Mehrspieler sie braucht. sm64coopdx veröffentlicht keine Lizenz für sie: Wenn Sie einer ihrer Urheber sind und sie entfernt oder anders genannt haben möchten, eröffnen Sie ein Issue.
+- **SM64 Plus (Mors / MorsGames)** — die Idee für den Aufbau des Optionsmenüs (eine kurze Liste von Kategorien, jede mit einer Seite, die die gewählte Option erklärt) und für Exit Course Anytime (dort *Leave Any Time*). Es stammen kein Code, kein Text und keine Grafik aus SM64 Plus: Dieses Menü ist von Grund auf neu geschrieben, mit dem Textfenster und den Schriften des Spiels selbst.
 - **Ship of Harkinian (HarbourMasters)** — die C-Version des neueren N64-Audio-Microcodes, den die Shindou-Sound-Engine verwendet (`src/sh/audio/mixer_sh.c`), ist aus dessen `mixer.c` übernommen, das selbst aus dem Mixer von sm64-port hervorging.
+- **sm64ex** — der Aufbau der Texturpakete der PC-Ports (PNG-Dateien mit den Namen der Spieltexturen in einem Ordner `gfx`), den die Texturpaket-Unterstützung liest. Die Pakete selbst sind nicht enthalten und gehören ihren Autoren.
+- **stb_image (Sean Barrett und Mitwirkende)** und **zlib (Jean-loup Gailly und Mark Adler)** — das Dekodieren der PNGs der Texturpakete: `src/pc/gfx/stb/stb_image.h` (Public Domain / MIT) und die zlib aus der pspdev-Toolchain (zlib-Lizenz).
 - **Claude (Anthropic)** — KI-Assistent, der den Großteil der späteren Codeänderungen dieser Portierung geschrieben oder mitgeschrieben hat: die 60-fps-Anpassung und das Frame-Pacing, die Render- und GE-Optimierungen, das Optionsmenü, die Unterstützung der Versionen JP/EU/SH, den WLAN-Mehrspieler, den Installer ohne PC und die Dokumentation.
 - Alle anderen, die zum PSP-Projekt beigetragen haben, und alle im Git-Verlauf dieses Repositorys (`git shortlog -sn`).
 

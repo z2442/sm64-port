@@ -579,7 +579,7 @@ ifeq ($(ENABLE_OPENGL),1)
   ifeq ($(TARGET_PSP),1)
     # Let psp-gcc link its libc/glue and default firmware libraries last. Linking
     # those archives here splits their import stubs when libc pulls more in later.
-    GFX_LDFLAGS += -L$(PSPSDK_PREFIX)/lib -lintrafont -lpspvram -lpspdebug -lpspgu -lpspvfpu -lpspctrl -lpspge -lpspdisplay -lpsphprm -lpspaudio $(if $(filter 1,$(PSP_NETPLAY)),-lpspnet_adhocctl -lpspnet_adhoc -lpspnet -lpspwlan) -lpsppower
+    GFX_LDFLAGS += -L$(PSPSDK_PREFIX)/lib -lintrafont -lpspvram -lpspdebug -lpspgu -lz -lpspvfpu -lpspctrl -lpspge -lpspdisplay -lpsphprm -lpspaudio $(if $(filter 1,$(PSP_NETPLAY)),-lpspnet_adhocctl -lpspnet_adhoc -lpspnet -lpspwlan) -lpsppower
   endif
 endif
 ifeq ($(ENABLE_DX11),1)

@@ -2,7 +2,7 @@
 /*
  * Texture packs.
  *
- * The packs go in a folder "texpacks" next to the EBOOT, one folder each, and are chosen in Options > Graphics > Texture Pack
+ * The packs go in a folder "texpacks" next to the EBOOT, one folder each, and are chosen in Options > Texture Packs
  * (like sm64coopdx's packs, which are also chosen in its menu). A pack is just the PNGs of a pack for the PC ports, as downloaded:
  * one PNG per replaced texture, named after it as in the decomp (actors/mario/mario_logo.rgba16.png), either right in the
  * pack's folder or in a "gfx" folder inside it:
@@ -12,8 +12,10 @@
  * On the PSP the game only knows a texture by its data, so the table made at build time (tools/psp/gen_texnames.py,
  * psp_texnames.c) gives the name of each texture by the hash of its data. When a texture is seen for the first time (a texture
  * cache miss in gfx_pc.c), its data is hashed and its name looked up. Its replacement, resized to a power-of-two multiple of the
- * original's size (at most 4 times, and at most PSP_TEXPACK_MAX texels each way), is kept in a RAM cache, so a texture that
- * comes back later (the GE's texture memory is cleared now and then) is not read again.
+ * original's size (at most 4 times, at most PSP_TEXPACK_MAX texels each way and, when bigger than the original, at most
+ * PSP_TEXPACK_MAX_TEXELS in all), is kept in a RAM cache, so a texture that comes back later (the GE's texture memory is cleared
+ * now and then) is not read again. The PNG is read a row at a time and shrunk as it is read (png_stream), so any size of PNG
+ * works (high resolution packs like SM64 Reloaded have 512x512 to 4096x4096 PNGs) in about 220 KB.
  *
  * Loading without stutter. On a Memory Stick, opening a file takes 10-13 ms (PPSSPP uses the times measured on a Pro Duo), and a
  * level asks for 100-200 textures as it starts. Loading them in the frame that first draws them froze the game for 1.5-2 s at
@@ -34,7 +36,9 @@
  *
  * Memory: the RAM cache, the lists, the worker's stack and results, and the space to decode a PNG come from the PSP's free user
  * memory, not from the game's heap, and only while a pack is chosen (the worker's stack stays once it has been started). A PNG
- * bigger than PSP_TEXPACK_SRC_MAX each way is not used. Textures with a palette (CI) are not replaced.
+ * bigger than PSP_TEXPACK_SRC_MAX each way is not used. Textures with a palette (CI) are not replaced. A big PNG is slow to read
+ * the first time (a 4096x4096 one takes seconds on a PSP: the original is drawn meanwhile), but only once: then it comes from the
+ * disk cache.
  */
 #include <stdio.h>
 #include <string.h>
@@ -45,18 +49,23 @@
 #include <pspsysmem.h>
 #include <pspthreadman.h>
 #include <pspgu.h>
+#include <zlib.h>
 #include "psp_texpack.h"
 
 #define PSP_TEXPACK_DIR "texpacks"
 #define PSP_TEXPACK_MAX 128          /* largest side of a replacement as uploaded */
-#define PSP_TEXPACK_SRC_MAX 512      /* largest side of a PNG that is read */
+#define PSP_TEXPACK_MAX_TEXELS 8192   /* a replacement bigger than its original has at most this many texels (64x64 for a 32x32 texture,
+                                       * 128x64 for a 64x32 one): a level's replacements then fit in the RAM cache and the GE's memory */
+#define PSP_TEXPACK_SRC_MAX 4096     /* largest side of a PNG that is read (read a row at a time: the size only costs time, once) */
 #define PSP_TEXPACK_MAX_PACKS 16
 #define PSP_TEXPACK_CACHE_BYTES (1024u * 1024u)   /* decoded replacements kept in RAM (freed all at once when it is full) */
-#define PSP_TEXPACK_SCRATCH_BYTES (1536u * 1024u) /* to decode one PNG (only while it is being read) */
+#define PSP_TEXPACK_SCRATCH_BYTES (512u * 1024u)  /* to read one PNG a row at a time (only while it is being read) */
+#define PSP_TEXPACK_STBI_BYTES (1536u * 1024u)    /* to decode one interlaced PNG with stb_image (whole, up to 512x512) */
 #define PSP_TEXPACK_CACHE_ENTRIES 512
 #define PSP_TEXPACK_MAX_FILES 4096   /* PNGs listed in a pack (more are ignored) */
 #define PSP_TEXPACK_DISK_ENTRIES 4096 /* entries of the disk cache */
-#define PSP_TEXPACK_DISK_MAGIC 0x31435054u /* "TPC1" */
+#define PSP_TEXPACK_DISK_MAGIC 0x32435054u /* "TPC2" */
+#define PSP_TEXPACK_DISK_MAGIC_OLD 0x31435054u /* "TPC1": made with bigger replacements (up to 128x128 for any texture); thrown away */
 #define PSP_TEXPACK_JOBS 256         /* textures waiting for the worker */
 #define PSP_TEXPACK_SLOTS 4          /* replacements the worker has made and the game has not taken yet */
 #define PSP_TEXPACK_SLOT_BYTES (PSP_TEXPACK_MAX * PSP_TEXPACK_MAX * 4)
@@ -73,12 +82,32 @@ extern const char gPspTexNames[];
 /* ---- the space to decode a PNG: stb_image allocates from it, and it is given back when the PNG is done ---- */
 static SceUID sScratchBlock = -1;
 static uint8_t *sScratch;
-static uint32_t sScratchUsed, sScratchLast;
+static uint32_t sScratchUsed, sScratchLast, sScratchSize;
+
+static int scratch_begin(uint32_t size) {
+    sScratchBlock = sceKernelAllocPartitionMemory(2, "texpack_png", PSP_SMEM_Low, size, NULL);
+    if (sScratchBlock < 0) {
+        sScratch = NULL;
+        return 0;
+    }
+    sScratch = sceKernelGetBlockHeadAddr(sScratchBlock);
+    sScratchSize = size;
+    sScratchUsed = 0;
+    sScratchLast = (uint32_t) -1;
+    return 1;
+}
+static void scratch_end(void) {
+    if (sScratchBlock >= 0) {
+        sceKernelFreePartitionMemory(sScratchBlock);
+    }
+    sScratchBlock = -1;
+    sScratch = NULL;
+}
 
 static void *scratch_alloc(size_t n) {
     uint32_t *p;
     n = (n + 15u) & ~(size_t) 15u;
-    if (sScratch == NULL || sScratchUsed + n + 16u > PSP_TEXPACK_SCRATCH_BYTES) {
+    if (sScratch == NULL || sScratchUsed + n + 16u > sScratchSize) {
         return NULL;
     }
     p = (uint32_t *) (sScratch + sScratchUsed);
@@ -93,7 +122,7 @@ static void *scratch_realloc(void *old, size_t n) {
         /* the last block (stb_image grows the PNG's compressed data and its output this way): it grows in place, instead of
          * taking a new block every time and leaving the old ones behind (which ran out of space with bigger PNGs) */
         const size_t want = (n + 15u) & ~(size_t) 15u;
-        if (sScratchLast + want + 16u > PSP_TEXPACK_SCRATCH_BYTES) {
+        if (sScratchLast + want + 16u > sScratchSize) {
             return NULL;
         }
         *(uint32_t *) ((uint8_t *) old - 16) = (uint32_t) want;
@@ -138,11 +167,12 @@ static char sPackDir[224]; /* "<base>/texpacks/<pack>/" (where the disk cache go
 static SceUID sCacheBlock = -1;
 static uint8_t *sCache;
 static uint32_t sCacheUsed;
-static struct { uint16_t name, w, h, ow, oh; uint8_t type; uint32_t offset; } sEntries[PSP_TEXPACK_CACHE_ENTRIES];
-static int sEntryCount;
+static struct { uint16_t name, w, h, ow, oh; uint8_t type; uint32_t offset, size; } sEntries[PSP_TEXPACK_CACHE_ENTRIES];
+static int sEntryCount, sEntHead; /* a ring: sEntryCount entries from sEntHead, the oldest (it is the first to go when room is needed) */
+#define CACHE_ENT(i) sEntries[(sEntHead + (i)) % PSP_TEXPACK_CACHE_ENTRIES]
 enum { TEX_UNKNOWN, TEX_QUEUED, TEX_READY, TEX_MISSING };
 static uint8_t *sState; /* per texture name: TEX_*; the low bits of sState[gPspTexNameCount + name] count failed tries */
-static unsigned int sGeneration; /* changes whenever a replacement becomes ready or the RAM cache starts over */
+static unsigned int sGeneration; /* changes whenever a replacement becomes ready (or will not come) */
 
 /* The PNGs the pack has (listed once when it is chosen), sorted by the hash of their name (only read while a pack is in use). */
 struct PackFile {
@@ -294,7 +324,7 @@ static void free_memory(void) {
     }
     sState = NULL;
     sCacheUsed = 0;
-    sEntryCount = 0;
+    sEntryCount = sEntHead = 0;
     sFileCount = sDiskCount = 0;
     sDiskOff = 0;
     memset(sSlots, 0, sizeof(sSlots));
@@ -407,6 +437,17 @@ static void disk_open(void) {
     sDiskIdx = sceIoOpen(path, PSP_O_RDWR | PSP_O_CREAT, 0777);
     snprintf(path, sizeof(path), "%spsp_cache.bin", sPackDir);
     sDiskBin = sceIoOpen(path, PSP_O_RDWR | PSP_O_CREAT, 0777);
+    if (sDiskIdx >= 0 && sDiskBin >= 0) {
+        uint32_t magic = 0;
+        if (sceIoRead(sDiskIdx, &magic, sizeof(magic)) == (int) sizeof(magic) && magic == PSP_TEXPACK_DISK_MAGIC_OLD) {
+            /* a cache made by an older version, with bigger replacements than are made now: it is started again */
+            disk_close();
+            snprintf(path, sizeof(path), "%spsp_cache.idx", sPackDir);
+            sDiskIdx = sceIoOpen(path, PSP_O_RDWR | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+            snprintf(path, sizeof(path), "%spsp_cache.bin", sPackDir);
+            sDiskBin = sceIoOpen(path, PSP_O_RDWR | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+        }
+    }
     if (sDiskIdx < 0 || sDiskBin < 0) {
         disk_close();
         sDiskOff = 1; /* (a read-only Memory Stick, or no space for a file) */
@@ -542,34 +583,59 @@ static void shrink(const uint8_t *src, int sw, int sh, uint8_t *dst, int dw, int
     }
 }
 
-/* Room for bytes more in the RAM cache (all of it starts over when it is full: what was uploaded to the GE stays there). */
+/* The RAM cache is a ring: new replacements go after the newest one, and when the end is reached they start again from the
+ * beginning, dropping the oldest ones in their way (only those: what was uploaded to the GE stays there). Before, the whole cache
+ * started over when it was full: every replacement became "not read" at once, so after the GE's texture memory was next cleared
+ * the whole level went back to the original textures and was read again from the Memory Stick one by one, and with a pack whose
+ * level needs more than the cache holds this went round and round (textures flickering between the pack and the originals, and
+ * constant reads). */
+static void cache_drop_oldest(void) {
+    const int name = sEntries[sEntHead].name;
+    int i;
+    sEntHead = (sEntHead + 1) % PSP_TEXPACK_CACHE_ENTRIES;
+    sEntryCount--;
+    for (i = 0; i < sEntryCount; i++) {
+        if (CACHE_ENT(i).name == name) {
+            return; /* (it is still there at another size) */
+        }
+    }
+    if (sState[name] == TEX_READY) {
+        sState[name] = TEX_UNKNOWN; /* (read again from the disk cache when it comes back) */
+    }
+}
+
+/* Room for bytes more in the RAM cache. */
 static uint8_t *cache_take(uint32_t bytes) {
+    bytes = (bytes + 15u) & ~15u;
     if (bytes > PSP_TEXPACK_CACHE_BYTES) {
         return NULL;
     }
-    if (sCacheUsed + bytes > PSP_TEXPACK_CACHE_BYTES || sEntryCount == PSP_TEXPACK_CACHE_ENTRIES) {
-        int i;
-        sCacheUsed = 0;
-        sEntryCount = 0;
-        for (i = 0; i < gPspTexNameCount; i++) {
-            if (sState[i] == TEX_READY) {
-                sState[i] = TEX_UNKNOWN; /* (read again from the disk cache when it comes back) */
-            }
+    if (sCacheUsed + bytes > PSP_TEXPACK_CACHE_BYTES) {
+        /* back to the start: what is left of the previous round (from here to the end) is the oldest, and goes now */
+        while (sEntryCount > 0 && sEntries[sEntHead].offset >= sCacheUsed) {
+            cache_drop_oldest();
         }
-        sGeneration++;
+        sCacheUsed = 0;
+    }
+    /* the previous round's entries that are in the way (from the oldest), and the oldest one if the list is full */
+    while (sEntryCount > 0 && (sEntryCount == PSP_TEXPACK_CACHE_ENTRIES
+                               || (sEntries[sEntHead].offset >= sCacheUsed && sEntries[sEntHead].offset < sCacheUsed + bytes))) {
+        cache_drop_oldest();
     }
     return sCache + sCacheUsed;
 }
 
 static void cache_add(int idx, uint32_t ow, uint32_t oh, uint32_t w, uint32_t h, unsigned int type, uint32_t bytes) {
-    sEntries[sEntryCount].name = (uint16_t) idx;
-    sEntries[sEntryCount].w = (uint16_t) w;
-    sEntries[sEntryCount].h = (uint16_t) h;
-    sEntries[sEntryCount].ow = (uint16_t) ow;
-    sEntries[sEntryCount].oh = (uint16_t) oh;
-    sEntries[sEntryCount].type = (uint8_t) type;
-    sEntries[sEntryCount].offset = sCacheUsed;
-    sCacheUsed += (bytes + 15u) & ~15u;
+    const int e = (sEntHead + sEntryCount) % PSP_TEXPACK_CACHE_ENTRIES;
+    sEntries[e].name = (uint16_t) idx;
+    sEntries[e].w = (uint16_t) w;
+    sEntries[e].h = (uint16_t) h;
+    sEntries[e].ow = (uint16_t) ow;
+    sEntries[e].oh = (uint16_t) oh;
+    sEntries[e].type = (uint8_t) type;
+    sEntries[e].offset = sCacheUsed;
+    sEntries[e].size = (bytes + 15u) & ~15u;
+    sCacheUsed += sEntries[e].size;
     sEntryCount++;
 }
 
@@ -652,6 +718,406 @@ static void save_to_disk(const struct PackFile *f, uint32_t ow, uint32_t oh, uin
     sDisk[sDiskCount++] = d;
 }
 
+/* ---- reading a PNG a row at a time (zlib) and shrinking it while it is read ----
+ * stb_image needs the whole file, the whole inflated image and the whole RGBA result in memory at once: about 2.3 MB for one
+ * 512x512 PNG, more than the 1.5 MB it had, so most textures of a high resolution pack (SM64 Reloaded's are 512x512 and bigger)
+ * failed with "outofmem", were tried again 3 times (3 reads of a big file from the Memory Stick each, and a new texture slot for
+ * the original every time) and were then left as the original. Here the PNG is read in small pieces and inflated one row at a
+ * time into the area average of the size it is shrunk to, so a PNG of any size needs only about 220 KB. Interlaced PNGs (rare
+ * in packs) still go through stb_image. */
+#define PNG_INBUF (8 * 1024)
+
+struct PngIn {
+    SceUID fd;
+    uint8_t *buf;
+    int len, pos;
+};
+
+static int png_read(struct PngIn *in, uint8_t *dst, uint32_t n) {
+    while (n > 0) {
+        uint32_t c;
+        if (in->pos >= in->len) {
+            in->len = sceIoRead(in->fd, in->buf, PNG_INBUF);
+            in->pos = 0;
+            if (in->len <= 0) {
+                return 0;
+            }
+        }
+        c = (uint32_t) (in->len - in->pos);
+        if (c > n) {
+            c = n;
+        }
+        if (dst != NULL) {
+            memcpy(dst, in->buf + in->pos, c);
+            dst += c;
+        }
+        in->pos += (int) c;
+        n -= c;
+    }
+    return 1;
+}
+
+static uint32_t png_be32(const uint8_t *p) {
+    return ((uint32_t) p[0] << 24) | ((uint32_t) p[1] << 16) | ((uint32_t) p[2] << 8) | p[3];
+}
+
+static voidpf png_zalloc(voidpf opaque, uInt items, uInt size) {
+    (void) opaque;
+    return scratch_alloc((size_t) items * size);
+}
+static void png_zfree(voidpf opaque, voidpf p) {
+    (void) opaque;
+    scratch_free(p);
+}
+
+/* The size a replacement is made at for an ow x oh texture from a w x h PNG: the biggest power-of-two multiple of the original
+ * (at most 4x) that the PNG has, at most PSP_TEXPACK_MAX each way and, when it is bigger than the original, at most
+ * PSP_TEXPACK_MAX_TEXELS in all. Returns 0 when the PNG is smaller than the original or the original is already too big. */
+static int pick_size(uint32_t ow, uint32_t oh, uint32_t w, uint32_t h, uint32_t *tw, uint32_t *th) {
+    uint32_t k = 1;
+    while (k < 4 && ow * k * 2 <= PSP_TEXPACK_MAX && oh * k * 2 <= PSP_TEXPACK_MAX && ow * k * 2 * oh * k * 2 <= PSP_TEXPACK_MAX_TEXELS
+           && ow * k * 2 <= w && oh * k * 2 <= h) {
+        k *= 2;
+    }
+    *tw = ow * k;
+    *th = oh * k;
+    return *tw <= w && *th <= h && *tw <= PSP_TEXPACK_MAX && *th <= PSP_TEXPACK_MAX;
+}
+
+/* PNG row filters (the row's first byte says which); prev is the row above (all zero for the first one) */
+static int png_unfilter(uint8_t *cur, const uint8_t *prev, uint32_t n, uint32_t bpp) {
+    uint8_t *c = cur + 1;
+    const uint8_t *p = prev + 1;
+    uint32_t i;
+    switch (cur[0]) {
+        case 0:
+            break;
+        case 1:
+            for (i = bpp; i < n; i++) c[i] = (uint8_t) (c[i] + c[i - bpp]);
+            break;
+        case 2:
+            for (i = 0; i < n; i++) c[i] = (uint8_t) (c[i] + p[i]);
+            break;
+        case 3:
+            for (i = 0; i < n; i++) c[i] = (uint8_t) (c[i] + (((i >= bpp ? c[i - bpp] : 0) + p[i]) >> 1));
+            break;
+        case 4:
+            for (i = 0; i < n; i++) {
+                const int a = (i >= bpp) ? c[i - bpp] : 0, b = p[i], cc = (i >= bpp) ? p[i - bpp] : 0;
+                const int pp = a + b - cc, pa = abs(pp - a), pb = abs(pp - b), pc = abs(pp - cc);
+                c[i] = (uint8_t) (c[i] + ((pa <= pb && pa <= pc) ? a : (pb <= pc ? b : cc)));
+            }
+            break;
+        default:
+            return 0;
+    }
+    return 1;
+}
+
+struct PngFmt {
+    uint32_t w, bd, ct;
+    uint8_t pal[256][4];
+    int trns;            /* a tRNS chunk for a grey or RGB image: that color is transparent */
+    uint16_t tr, tg, tb; /* (at the PNG's bit depth) */
+};
+
+/* One unfiltered row (any color type and bit depth) as RGBA, 8 bits each. */
+static void png_row_rgba(const struct PngFmt *f, const uint8_t *c, uint8_t *o) {
+    uint32_t x;
+    for (x = 0; x < f->w; x++, o += 4) {
+        uint32_t v = 0;
+        if (f->bd < 8) {
+            v = (c[(x * f->bd) >> 3] >> (8 - f->bd - ((x * f->bd) & 7))) & ((1u << f->bd) - 1);
+        }
+        switch (f->ct) {
+            case 0: /* grey */
+                if (f->bd == 16) v = ((uint32_t) c[x * 2] << 8) | c[x * 2 + 1];
+                else if (f->bd == 8) v = c[x];
+                o[0] = o[1] = o[2] = (uint8_t) ((f->bd == 16) ? (v >> 8) : (v * 255 / ((1u << f->bd) - 1)));
+                o[3] = (f->trns && v == f->tr) ? 0 : 255;
+                break;
+            case 2: /* RGB */
+                if (f->bd == 16) {
+                    const uint8_t *s = c + x * 6;
+                    o[0] = s[0], o[1] = s[2], o[2] = s[4];
+                    o[3] = (f->trns && (((uint32_t) s[0] << 8) | s[1]) == f->tr && (((uint32_t) s[2] << 8) | s[3]) == f->tg
+                            && (((uint32_t) s[4] << 8) | s[5]) == f->tb) ? 0 : 255;
+                } else {
+                    const uint8_t *s = c + x * 3;
+                    o[0] = s[0], o[1] = s[1], o[2] = s[2];
+                    o[3] = (f->trns && s[0] == f->tr && s[1] == f->tg && s[2] == f->tb) ? 0 : 255;
+                }
+                break;
+            case 3: /* palette */
+                if (f->bd == 8) v = c[x];
+                memcpy(o, f->pal[v], 4);
+                break;
+            case 4: /* grey + alpha */
+                if (f->bd == 16) o[0] = o[1] = o[2] = c[x * 4], o[3] = c[x * 4 + 2];
+                else o[0] = o[1] = o[2] = c[x * 2], o[3] = c[x * 2 + 1];
+                break;
+            default: /* RGBA */
+                if (f->bd == 16) o[0] = c[x * 8], o[1] = c[x * 8 + 2], o[2] = c[x * 8 + 4], o[3] = c[x * 8 + 6];
+                else memcpy(o, c + x * 4, 4);
+                break;
+        }
+    }
+}
+
+/* Adds source row y (sw texels of RGBA) to the dw x dh average being built in acc (r, g, b weighted by alpha, and alpha): the
+ * area each texel of the result covers, partial source texels included, as shrink() does for a whole image. */
+static void png_shrink_row(const uint8_t *rgba, uint32_t y, uint32_t sw, uint32_t sh, uint32_t dw, uint32_t dh, float *row, float *acc) {
+    uint32_t x, yy;
+    for (x = 0; x < dw; x++) {
+        const uint32_t fx0 = x * sw, fx1 = (x + 1) * sw; /* in units of 1/dw source texel */
+        float r = 0.0f, g = 0.0f, b = 0.0f, a = 0.0f;
+        uint32_t xx;
+        for (xx = fx0 / dw; xx * dw < fx1; xx++) {
+            const uint32_t ox = (((xx + 1) * dw < fx1) ? (xx + 1) * dw : fx1) - ((xx * dw > fx0) ? xx * dw : fx0);
+            const uint8_t *p = rgba + xx * 4;
+            const float wa = (float) (ox * p[3]);
+            r += p[0] * wa;
+            g += p[1] * wa;
+            b += p[2] * wa;
+            a += wa;
+        }
+        row[x * 4] = r;
+        row[x * 4 + 1] = g;
+        row[x * 4 + 2] = b;
+        row[x * 4 + 3] = a;
+    }
+    /* the result's rows this source row falls in (in units of 1/dh source row: it covers [y * dh, (y + 1) * dh)) */
+    for (yy = (y * dh) / sh; yy < dh && yy * sh < (y + 1) * dh; yy++) {
+        const uint32_t lo = (yy * sh > y * dh) ? yy * sh : y * dh, hi = ((yy + 1) * sh < (y + 1) * dh) ? (yy + 1) * sh : (y + 1) * dh;
+        const float oy = (float) (hi - lo);
+        float *d = acc + yy * dw * 4;
+        for (x = 0; x < dw * 4; x++) {
+            d[x] += row[x] * oy;
+        }
+    }
+}
+
+/* Reads the PNG open in in->fd into a tw x th RGBA image in scratch memory (*out), shrunk to the size pick_size chooses.
+ * Returns RES_OK, RES_MISSING (not a PNG that can be used) or RES_RETRY (no memory now). *interlaced: an interlaced PNG,
+ * left for stb_image. */
+static int png_stream(struct PngIn *in, uint32_t ow, uint32_t oh, uint8_t **out, uint32_t *ptw, uint32_t *pth, int *interlaced) {
+    static const uint8_t sig[8] = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
+    static struct PngFmt f; /* (only the worker uses it) */
+    uint8_t hd[33], *cur, *prev, *rgba;
+    uint32_t w, h, tw, th, ch, rowbytes, bpp, y = 0, have = 0, i;
+    float *row, *acc;
+    z_stream zs;
+    int zinit = 0, res = RES_MISSING, ended = 0;
+
+    *interlaced = 0;
+    if (!png_read(in, hd, sizeof(hd)) || memcmp(hd, sig, 8) != 0 || png_be32(hd + 8) != 13 || memcmp(hd + 12, "IHDR", 4) != 0) {
+        return RES_MISSING;
+    }
+    w = png_be32(hd + 16);
+    h = png_be32(hd + 20);
+    f.bd = hd[24];
+    f.ct = hd[25];
+    if (hd[28] != 0) {
+        *interlaced = 1;
+        return RES_MISSING;
+    }
+    switch (f.ct) {
+        case 0: ch = 1; break;
+        case 2: ch = 3; break;
+        case 3: ch = 1; break;
+        case 4: ch = 2; break;
+        case 6: ch = 4; break;
+        default: return RES_MISSING;
+    }
+    if (hd[26] != 0 || hd[27] != 0 || w == 0 || h == 0 || w > PSP_TEXPACK_SRC_MAX || h > PSP_TEXPACK_SRC_MAX
+        || (f.bd != 1 && f.bd != 2 && f.bd != 4 && f.bd != 8 && f.bd != 16) || (f.ct == 3 && f.bd == 16)
+        || (f.ct != 0 && f.ct != 3 && f.bd < 8) || !pick_size(ow, oh, w, h, &tw, &th)) {
+        return RES_MISSING;
+    }
+    f.w = w;
+    f.trns = 0;
+    for (i = 0; i < 256; i++) {
+        f.pal[i][0] = f.pal[i][1] = f.pal[i][2] = 0;
+        f.pal[i][3] = 255;
+    }
+    rowbytes = (w * ch * f.bd + 7) / 8;
+    bpp = (ch * f.bd + 7) / 8;
+    cur = scratch_alloc(rowbytes + 1);
+    prev = scratch_alloc(rowbytes + 1);
+    rgba = scratch_alloc(w * 4);
+    row = scratch_alloc(tw * 4 * sizeof(float));
+    acc = scratch_alloc(tw * th * 4 * sizeof(float));
+    *out = scratch_alloc(tw * th * 4);
+    if (cur == NULL || prev == NULL || rgba == NULL || row == NULL || acc == NULL || *out == NULL) {
+        return RES_RETRY;
+    }
+    memset(prev, 0, rowbytes + 1);
+    memset(acc, 0, tw * th * 4 * sizeof(float));
+    memset(&zs, 0, sizeof(zs));
+    zs.zalloc = png_zalloc;
+    zs.zfree = png_zfree;
+
+    for (;;) {
+        uint8_t ck[8];
+        uint32_t len;
+        if (!png_read(in, ck, 8)) {
+            break;
+        }
+        len = png_be32(ck);
+        if (memcmp(ck + 4, "IDAT", 4) == 0 && !ended) {
+            if (!zinit) {
+                if (inflateInit(&zs) != Z_OK) {
+                    res = RES_RETRY;
+                    break;
+                }
+                zinit = 1;
+            }
+            while (len > 0 && !ended) {
+                uint32_t avail, used;
+                if (in->pos >= in->len) {
+                    in->len = sceIoRead(in->fd, in->buf, PNG_INBUF);
+                    in->pos = 0;
+                    if (in->len <= 0) {
+                        break;
+                    }
+                }
+                avail = (uint32_t) (in->len - in->pos);
+                if (avail > len) {
+                    avail = len;
+                }
+                zs.next_in = in->buf + in->pos;
+                zs.avail_in = avail;
+                while (zs.avail_in > 0 && !ended) {
+                    int zr;
+                    zs.next_out = cur + have;
+                    zs.avail_out = rowbytes + 1 - have;
+                    zr = inflate(&zs, Z_NO_FLUSH);
+                    if (zr != Z_OK && zr != Z_STREAM_END && zr != Z_BUF_ERROR) {
+                        ended = 2; /* (broken data) */
+                        break;
+                    }
+                    have = rowbytes + 1 - zs.avail_out;
+                    if (have == rowbytes + 1) {
+                        uint8_t *t;
+                        if (!png_unfilter(cur, prev, rowbytes, bpp)) {
+                            ended = 2;
+                            break;
+                        }
+                        png_row_rgba(&f, cur + 1, rgba);
+                        png_shrink_row(rgba, y, w, h, tw, th, row, acc);
+                        t = prev, prev = cur, cur = t;
+                        have = 0;
+                        if (++y == h) {
+                            ended = 1;
+                        }
+                    }
+                    if (zr == Z_STREAM_END) {
+                        ended = ended ? ended : 2;
+                    } else if (zr == Z_BUF_ERROR && zs.avail_in == 0) {
+                        break;
+                    }
+                }
+                used = avail - zs.avail_in;
+                in->pos += (int) used;
+                len -= used;
+            }
+            if (!png_read(in, NULL, len + 4)) { /* (the rest of the chunk and its CRC) */
+                break;
+            }
+            if (ended) {
+                break;
+            }
+        } else if (memcmp(ck + 4, "PLTE", 4) == 0 && len <= 768 && len % 3 == 0) {
+            uint8_t p[768];
+            if (!png_read(in, p, len + 0) || !png_read(in, NULL, 4)) {
+                break;
+            }
+            for (i = 0; i < len / 3; i++) {
+                f.pal[i][0] = p[i * 3], f.pal[i][1] = p[i * 3 + 1], f.pal[i][2] = p[i * 3 + 2];
+            }
+        } else if (memcmp(ck + 4, "tRNS", 4) == 0 && len <= 256) {
+            uint8_t t[256];
+            if (!png_read(in, t, len) || !png_read(in, NULL, 4)) {
+                break;
+            }
+            if (f.ct == 3) {
+                for (i = 0; i < len; i++) {
+                    f.pal[i][3] = t[i];
+                }
+            } else if (f.ct == 0 && len >= 2) {
+                f.trns = 1;
+                f.tr = (uint16_t) ((t[0] << 8) | t[1]);
+            } else if (f.ct == 2 && len >= 6) {
+                f.trns = 1;
+                f.tr = (uint16_t) ((t[0] << 8) | t[1]);
+                f.tg = (uint16_t) ((t[2] << 8) | t[3]);
+                f.tb = (uint16_t) ((t[4] << 8) | t[5]);
+            }
+        } else if (memcmp(ck + 4, "IEND", 4) == 0) {
+            break;
+        } else if (!png_read(in, NULL, len + 4)) {
+            break;
+        }
+    }
+    if (zinit) {
+        inflateEnd(&zs);
+    }
+    if (y != h) {
+        return res; /* (cut short or broken: RES_MISSING, or RES_RETRY when zlib had no memory) */
+    }
+    { /* the average of each texel of the result: r, g, b weighted by alpha; alpha over the whole area it covers */
+        const float area = (float) w * (float) h;
+        uint8_t *o = *out;
+        for (i = 0; i < tw * th; i++, o += 4) {
+            const float *a = acc + i * 4;
+            if (a[3] > 0.0f) {
+                const float r = a[0] / a[3] + 0.5f, g = a[1] / a[3] + 0.5f, b = a[2] / a[3] + 0.5f, al = a[3] / area + 0.5f;
+                o[0] = (uint8_t) (r > 255.0f ? 255.0f : r);
+                o[1] = (uint8_t) (g > 255.0f ? 255.0f : g);
+                o[2] = (uint8_t) (b > 255.0f ? 255.0f : b);
+                o[3] = (uint8_t) (al > 255.0f ? 255.0f : al);
+            } else {
+                o[0] = o[1] = o[2] = o[3] = 0;
+            }
+        }
+    }
+    *ptw = tw;
+    *pth = th;
+    return RES_OK;
+}
+
+/* An interlaced PNG, with stb_image (the whole file and image in memory: up to 512x512). */
+static int png_stbi(SceUID fd, uint32_t ow, uint32_t oh, uint8_t **out, uint32_t *ptw, uint32_t *pth) {
+    SceOff size;
+    uint8_t *file;
+    stbi_uc *px;
+    int w, h, comp;
+    if (!scratch_begin(PSP_TEXPACK_STBI_BYTES)) {
+        return RES_RETRY;
+    }
+    size = sceIoLseek(fd, 0, PSP_SEEK_END);
+    sceIoLseek(fd, 0, PSP_SEEK_SET);
+    if (size <= 0 || size >= (SceOff) (PSP_TEXPACK_STBI_BYTES / 2) || (file = scratch_alloc((size_t) size)) == NULL
+        || sceIoRead(fd, file, (SceSize) size) != (int) size || !stbi_info_from_memory(file, (int) size, &w, &h, &comp)
+        || w > 512 || h > 512 || !pick_size(ow, oh, (uint32_t) w, (uint32_t) h, ptw, pth)) {
+        return RES_MISSING;
+    }
+    px = stbi_load_from_memory(file, (int) size, &w, &h, &comp, 4);
+    if (px == NULL) {
+        return (stbi_failure_reason() != NULL && strcmp(stbi_failure_reason(), "outofmem") == 0) ? RES_RETRY : RES_MISSING;
+    }
+    if ((int) *ptw != w || (int) *pth != h) {
+        uint8_t *small = scratch_alloc(*ptw * *pth * 4);
+        if (small == NULL) {
+            return RES_RETRY;
+        }
+        shrink(px, w, h, small, (int) *ptw, (int) *pth);
+        px = small;
+    }
+    *out = px;
+    return RES_OK;
+}
+
 /* Makes the replacement for texture name number idx (ow x oh texels) into slot s: from the disk cache, or else from the pack's
  * PNG (read, decoded, resized and written to the disk cache). Returns RES_OK, RES_MISSING if the pack has no usable replacement
  * for it (it is not asked again), or RES_RETRY if it could not be read now (no memory for it at the moment: it is tried again the
@@ -659,12 +1125,10 @@ static void save_to_disk(const struct PackFile *f, uint32_t ow, uint32_t oh, uin
 static int load_entry(int idx, uint32_t ow, uint32_t oh, int s) {
     char path[320];
     const struct PackFile *f;
-    SceUID fd;
-    SceOff size;
-    uint8_t *file;
-    stbi_uc *px;
-    int w, h, comp, i, translucent = 0, k = 1, transient = 0;
-    uint32_t bytes, tw, th;
+    struct PngIn in;
+    uint8_t *px = NULL;
+    int i, res, interlaced = 0, translucent;
+    uint32_t bytes, tw = 0, th = 0, soft = 0;
     unsigned int type;
     uint8_t *dst = sSlots[s].texels;
     f = find_file(name_hash_step(2166136261u, gPspTexNames + gPspTexNameOffset[idx]));
@@ -676,59 +1140,33 @@ static int load_entry(int idx, uint32_t ow, uint32_t oh, int s) {
         return RES_OK;
     }
     snprintf(path, sizeof(path), "%s%s.png", sPrefix, gPspTexNames + gPspTexNameOffset[idx]);
-    fd = sceIoOpen(path, PSP_O_RDONLY, 0);
-    if (fd < 0) {
+    in.fd = sceIoOpen(path, PSP_O_RDONLY, 0);
+    if (in.fd < 0) {
         return RES_RETRY; /* (it was listed: it may be there next time) */
     }
-    sScratchBlock = sceKernelAllocPartitionMemory(2, "texpack_png", PSP_SMEM_Low, PSP_TEXPACK_SCRATCH_BYTES, NULL);
-    if (sScratchBlock < 0) {
-        sceIoClose(fd);
+    if (!scratch_begin(PSP_TEXPACK_SCRATCH_BYTES)) {
+        sceIoClose(in.fd);
         return RES_RETRY;
     }
-    sScratch = sceKernelGetBlockHeadAddr(sScratchBlock);
-    sScratchUsed = 0;
-    sScratchLast = (uint32_t) -1;
-    px = NULL;
-    size = sceIoLseek(fd, 0, PSP_SEEK_END);
-    sceIoLseek(fd, 0, PSP_SEEK_SET);
-    if (size > 0 && size < (SceOff) (PSP_TEXPACK_SCRATCH_BYTES / 2) && (file = scratch_alloc((size_t) size)) != NULL
-        && sceIoRead(fd, file, (SceSize) size) == (int) size
-        && stbi_info_from_memory(file, (int) size, &w, &h, &comp) && w <= PSP_TEXPACK_SRC_MAX && h <= PSP_TEXPACK_SRC_MAX) {
-        px = stbi_load_from_memory(file, (int) size, &w, &h, &comp, 4);
-        if (px == NULL && stbi_failure_reason() != NULL && strcmp(stbi_failure_reason(), "outofmem") == 0) {
-            transient = 1;
-        }
+    in.len = in.pos = 0;
+    in.buf = scratch_alloc(PNG_INBUF);
+    res = (in.buf != NULL) ? png_stream(&in, ow, oh, &px, &tw, &th, &interlaced) : RES_RETRY;
+    if (interlaced) {
+        scratch_end();
+        res = png_stbi(in.fd, ow, oh, &px, &tw, &th);
     }
-    sceIoClose(fd);
-    if (px == NULL) {
-        goto fail;
+    sceIoClose(in.fd);
+    if (res != RES_OK) {
+        scratch_end();
+        return res;
     }
-    /* the biggest power-of-two multiple of the original (at most 4x) that the PNG and PSP_TEXPACK_MAX allow */
-    while (k < 4 && ow * k * 2 <= PSP_TEXPACK_MAX && oh * k * 2 <= PSP_TEXPACK_MAX
-           && (int) (ow * k * 2) <= w && (int) (oh * k * 2) <= h) {
-        k *= 2;
-    }
-    tw = ow * k;
-    th = oh * k;
-    if ((int) tw > w || (int) th > h || tw > PSP_TEXPACK_MAX || th > PSP_TEXPACK_MAX) {
-        goto fail; /* (smaller than the original, or the original is already too big) */
-    }
-    if ((int) tw != w || (int) th != h) {
-        uint8_t *small = scratch_alloc(tw * th * 4);
-        if (small == NULL) {
-            transient = 1;
-            goto fail;
-        }
-        shrink(px, w, h, small, (int) tw, (int) th);
-        px = small;
-    }
+    /* see-through: 8888 when more than 1 texel in 32 is partly transparent (smoke, shadows, glass); otherwise 5551, which takes
+     * half the memory (upscaled packs often have a few soft texels on edges that are hard on the N64) */
     for (i = 0; i < (int) (tw * th); i++) {
         const uint8_t a = px[i * 4 + 3];
-        if (a != 0 && a != 255) {
-            translucent = 1;
-            break;
-        }
+        soft += (a >= 16 && a <= 239);
     }
+    translucent = soft * 32 > tw * th;
     type = translucent ? GU_PSM_8888 : GU_PSM_5551;
     bytes = tw * th * (translucent ? 4u : 2u);
     if (translucent) {
@@ -737,23 +1175,16 @@ static int load_entry(int idx, uint32_t ow, uint32_t oh, int s) {
         uint16_t *d16 = (uint16_t *) dst;
         for (i = 0; i < (int) (tw * th); i++) {
             const uint8_t *p = px + i * 4;
-            d16[i] = (uint16_t) ((p[3] ? 0x8000 : 0) | ((p[2] >> 3) << 10) | ((p[1] >> 3) << 5) | (p[0] >> 3));
+            d16[i] = (uint16_t) ((p[3] >= 128 ? 0x8000 : 0) | ((p[2] >> 3) << 10) | ((p[1] >> 3) << 5) | (p[0] >> 3));
         }
     }
-    sceKernelFreePartitionMemory(sScratchBlock);
-    sScratchBlock = -1;
-    sScratch = NULL;
+    scratch_end();
     save_to_disk(f, ow, oh, tw, th, type, dst, bytes);
     sSlots[s].w = (uint16_t) tw;
     sSlots[s].h = (uint16_t) th;
     sSlots[s].type = type;
     sSlots[s].bytes = bytes;
     return RES_OK;
-fail:
-    sceKernelFreePartitionMemory(sScratchBlock);
-    sScratchBlock = -1;
-    sScratch = NULL;
-    return transient ? RES_RETRY : RES_MISSING;
 }
 
 static int texpack_worker(SceSize args, void *argp) {
@@ -823,11 +1254,11 @@ int psp_texpack_get(const uint8_t *addr, uint32_t size, uint32_t ow, uint32_t oh
         return PSP_TEXPACK_NONE;
     }
     for (e = 0; e < sEntryCount; e++) {
-        if (sEntries[e].name == idx && sEntries[e].ow == ow && sEntries[e].oh == oh) {
-            *buf = sCache + sEntries[e].offset;
-            *w = sEntries[e].w;
-            *h = sEntries[e].h;
-            *type = sEntries[e].type;
+        if (CACHE_ENT(e).name == idx && CACHE_ENT(e).ow == ow && CACHE_ENT(e).oh == oh) {
+            *buf = sCache + CACHE_ENT(e).offset;
+            *w = CACHE_ENT(e).w;
+            *h = CACHE_ENT(e).h;
+            *type = CACHE_ENT(e).type;
             return PSP_TEXPACK_READY;
         }
     }
