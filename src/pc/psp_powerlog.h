@@ -1,7 +1,7 @@
 #ifndef PSP_POWERLOG_H
 #define PSP_POWERLOG_H
 
-/* Measurement of what happens around a console sleep (power notices, video, ME, audio), written to ms0:/sm64_power.txt.
+/* Measurement of what happens around a console sleep (power notices, video, ME, audio), written to SM64PORT/logs/sm64_power.txt.
  * OFF by default: build with PSP_POWERLOG=1 (make TARGET_PSP=1 pbp VERSION=us PSP_POWERLOG=1) to get it; without it every call below is empty.
  *
  * The events are kept in memory and the file is only written with the console awake and settled (never inside the sleep / wake sequence),

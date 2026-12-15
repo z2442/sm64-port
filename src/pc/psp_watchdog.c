@@ -200,7 +200,7 @@ static void wd_crash_install(void) {
     if (mod < 0) {
         return;
     }
-    snprintf(sCrashPath, sizeof(sCrashPath), "ms0:/crash.txt"); /* memory stick root, like the other logs: easy to find */
+    fs_log_path(sCrashPath, sizeof(sCrashPath), "crash.txt"); /* SM64PORT/logs, with the other logs (the folder is made now: the crash module only writes the file) */
     ctx.phase = (const char *const volatile *) &gPspWdPhase;
     ctx.level = &gCurrLevelNum;
     ctx.area = &gCurrAreaIndex;
@@ -212,7 +212,7 @@ static void wd_crash_install(void) {
 void psp_watchdog_start(void) {
     SceUID th;
     wd_crash_install();
-    snprintf(sPath, sizeof(sPath), "ms0:/freeze.txt"); /* memory stick root, like the other logs: easy to find */
+    fs_log_path(sPath, sizeof(sPath), "freeze.txt"); /* SM64PORT/logs, with the other logs */
     psp_watchdog_register("main", sceKernelGetThreadId());
     /* above the audio (0x1E / 0x20), the presentation (0x1D) and the main thread: it has to run no matter what they do */
     th = sceKernelCreateThread("sm64_watchdog", wd_thread, 0x11, 0x2000, PSP_THREAD_ATTR_USER, NULL);

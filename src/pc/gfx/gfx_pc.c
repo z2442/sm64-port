@@ -18,6 +18,7 @@
 #include "pspmath.h"
 
 #include "gfx_pc.h"
+#include "../fs_utils.h"
 #include "gfx_cc.h"
 #include "gfx_window_manager_api.h"
 #include "gfx_rendering_api.h"
@@ -877,7 +878,7 @@ int gPspSweep = 0;
 static int sSweepMode = 0;
 static int sSweepWin = 0;
 
-/* Profile counters (printed to ms0:/sm64_profile.txt). Counting is free; the timers only run while
+/* Profile counters (printed to SM64PORT/logs/sm64_profile.txt). Counting is free; the timers only run while
  * the log is active (Triangle + R), so they cost nothing in the normal game. */
 extern int sProfLogOn; /* defined below */
 extern int gPspGpuProf; /* GPU profile, defined below */
@@ -4613,7 +4614,7 @@ extern unsigned int gPspProfSync, gPspProfVblank; /* gfx_scegu.c */
 int gPspProfX[2]; /* [0]=SYNC waits for the GPU, [1]=VBL waits for the vblank (tenths of ms) */
 static unsigned int sProfSyncCur, sProfVblCur, sProfAccSync, sProfAccVbl;
 
-/* Timing log to file (ms0:/sm64_profile.txt). It is activated ONLY while the game's FPS counter is
+/* Timing log to file (SM64PORT/logs/sm64_profile.txt). It is activated ONLY while the game's FPS counter is
  * on screen (L+R): showing it starts the log and hiding it closes and saves it. Everything lives here so as not to read variables from other files or draw text.
  * One line every 30 ticks: N=window number, LV=level, AR=area, WALL=real ms of the window (1000 = 30 ticks/s),
  * DROP=ticks without drawing, LOG/GFX/GE/SLP/MAX in tenths of ms (average of 30 ticks; MAX = longest tick). */
@@ -4622,7 +4623,7 @@ static unsigned int sProfSyncCur, sProfVblCur, sProfAccSync, sProfAccVbl;
 extern short gCurrLevelNum;
 extern short gCurrAreaIndex;
 #ifndef PSP_PROFILE_LOG
-#define PSP_PROFILE_LOG 0 /* 1 = allows writing ms0:/sm64_profile.txt with the FPS counter (for measuring only); 0 = final version, never writes or times */
+#define PSP_PROFILE_LOG 0 /* 1 = allows writing logs/sm64_profile.txt with the FPS counter (for measuring only); 0 = final version, never writes or times */
 #endif
 static char sProfLogBuf[PSP_PROFILE_LOG ? 16384 : 16];
 unsigned int gPspLp[32]; /* logic profile: see pc/psp_lprof.h */
@@ -4694,7 +4695,10 @@ static unsigned int sProfLostW;  /* windows that did not fit in the buffer becau
 static void prof_log_flush(void) {
     if (sProfLogLen > 0) {
         int ok = 0;
-        SceUID fd = sceIoOpen("ms0:/sm64_profile.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
+        char lp[FS_MAX_PATH];
+        SceUID fd;
+        fs_log_path(lp, sizeof(lp), "sm64_profile.txt");
+        fd = sceIoOpen(lp, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
         if (fd >= 0) {
             const int w = sceIoWrite(fd, sProfLogBuf, sProfLogLen);
             sceIoClose(fd);
@@ -4711,7 +4715,7 @@ static void prof_log_flush(void) {
 
 /* Called once per frame: the log follows the game's FPS counter (L+R) */
 #ifndef PSP_PROFILE_LOG
-#define PSP_PROFILE_LOG 0 /* 1 = allows writing ms0:/sm64_profile.txt with the FPS counter (for measuring only); 0 = final version, never writes or times */
+#define PSP_PROFILE_LOG 0 /* 1 = allows writing logs/sm64_profile.txt with the FPS counter (for measuring only); 0 = final version, never writes or times */
 #endif
 static void prof_log_poll(void) {
     const int want = PSP_PROFILE_LOG ? gPspFpsCounterOn : 0;
@@ -5614,7 +5618,7 @@ void gfx_run(Gfx *commands) {
 
 #if PSP_DEVBENCH
 /* ---- Diagnostic on the real PSP (PSP_DEVBENCH 1): ~7 s after boot (frame 400) it measures, with real clocks, how much each stage of
- * vertex/triangle processing costs with fake data, writes ms0:/sm64_devbench.txt and closes the game. Each measurement = the MINIMUM of 3 repetitions
+ * vertex/triangle processing costs with fake data, writes logs/sm64_devbench.txt and closes the game. Each measurement = the MINIMUM of 3 repetitions
  * (other threads, such as audio, can only add time). "hot" = the same vertices over and over (in the data cache); "cold" = walks
  * 96 KB of vertices (more than the 16 KB cache), as happens in the game. Not used in the normal game. */
 #include <stdarg.h>
@@ -5812,7 +5816,10 @@ static void psp_devbench(void) {
 
     db_printf("END\n");
     {
-        SceUID fd = sceIoOpen("ms0:/sm64_devbench.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+        char lp[FS_MAX_PATH];
+        SceUID fd;
+        fs_log_path(lp, sizeof(lp), "sm64_devbench.txt");
+        fd = sceIoOpen(lp, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
         if (fd >= 0) { sceIoWrite(fd, sDbBuf, sDbLen); sceIoClose(fd); }
     }
     sceKernelExitGame();
@@ -5837,9 +5844,12 @@ static const int sB5Vars[4] = { 0, 1, 3, 7 };
 static double sB5MicroNs[16][4];
 static unsigned int sB5MicroH[16][4];
 static unsigned int sB5MicroN[16];
-/* Writes what has accumulated so far to ms0:/sm64_devbench.txt (if the console hangs midway, what it got to is kept). */
+/* Writes what has accumulated so far to logs/sm64_devbench.txt (if the console hangs midway, what it got to is kept). */
 static void b5_save(void) {
-    SceUID fd = sceIoOpen("ms0:/sm64_devbench.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    char lp[FS_MAX_PATH];
+    SceUID fd;
+    fs_log_path(lp, sizeof(lp), "sm64_devbench.txt");
+    fd = sceIoOpen(lp, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
     if (fd >= 0) { sceIoWrite(fd, sDbBuf, sDbLen); sceIoClose(fd); }
 }
 static unsigned int sB5FuzzN, sB5FuzzBad[2];
@@ -6238,7 +6248,10 @@ static void psp_devbench5(Gfx *root) {
     }
     db_printf("END\n");
     {
-        SceUID fd = sceIoOpen("ms0:/sm64_devbench.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+        char lp[FS_MAX_PATH];
+        SceUID fd;
+        fs_log_path(lp, sizeof(lp), "sm64_devbench.txt");
+        fd = sceIoOpen(lp, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
         if (fd >= 0) { sceIoWrite(fd, sDbBuf, sDbLen); sceIoClose(fd); }
     }
     sceKernelExitGame();

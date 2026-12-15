@@ -104,7 +104,7 @@ static void calculate_frameTime_from_OSTime(OSTime diff) {
 }
 
 #ifdef TARGET_PSP
-/* 1 while the FPS counter is on screen: gfx_pc.c writes ms0:/sm64_profile.txt ONLY during that time. */
+/* 1 while the FPS counter is on screen: gfx_pc.c writes logs/sm64_profile.txt ONLY during that time. */
 int gPspFpsCounterOn = 0;
 int gPspFpsLogOff = 0; /* 1 = FPS counter without log (menu: "FPS Counter") */
 /* log state to show next to the counter: 0 = off, 1 = writing fine, 2 = write error */

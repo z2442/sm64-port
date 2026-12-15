@@ -110,19 +110,23 @@ enum {
     ROW_RULE0,     /* ROW_RULE0 .. ROW_RULE0 + PSP_NP_SET_COUNT - 1: one rule each */
     ROW_EXITTITLE = ROW_RULE0 + PSP_NP_SET_COUNT, /* Exit to Title: back to Mario's head (the title screen), asks a second X first */
     ROW_GAMEPLAY,  /* entry to the Gameplay page */
-    ROW_GPRESET    /* Gameplay "Reset to Defaults": all Off */
+    ROW_GPRESET,   /* Gameplay "Reset to Defaults": all Off */
+    ROW_PACKS,     /* entry to the Packs page */
+    ROW_PACK0      /* ROW_PACK0 .. ROW_PACK0 + PACK_ROWS - 1: "Off" and each texture pack found (picks the Texture Pack setting) */
 };
+#define PACK_ROWS 17 /* "Off" + the 16 packs psp_texpack.c lists at most (PSP_TEXPACK_MAX_PACKS) */
+#define IS_PACK_ROW(row) ((row) >= ROW_PACK0 && (row) < ROW_PACK0 + PACK_ROWS)
 #define OPT_IS_GP(row) ((row) >= OPT_GP_STAR && (row) <= OPT_GP_HUD43)
 
-enum { PG_MAIN, PG_VIDEO, PG_AUDIO, PG_CTRL, PG_TV, PG_NET, PG_RULES, PG_GAMEPLAY };
+enum { PG_MAIN, PG_VIDEO, PG_AUDIO, PG_CTRL, PG_TV, PG_NET, PG_RULES, PG_GAMEPLAY, PG_PACKS };
 
-static const u8 sPgMain[] = { ROW_VIDEO, ROW_AUDIO, ROW_CONTROLS, ROW_GAMEPLAY
+static const u8 sPgMain[] = { ROW_VIDEO, ROW_AUDIO, ROW_CONTROLS, ROW_GAMEPLAY, ROW_PACKS
 #if PSP_NETPLAY
     , ROW_NETPAGE /* (only in a room: outside one, the page has nothing to do; rooms are hosted and joined from the file select) */
 #endif
     , ROW_EXITTITLE
 };
-static const u8 sPgMainSolo[] = { ROW_VIDEO, ROW_AUDIO, ROW_CONTROLS, ROW_GAMEPLAY, ROW_EXITTITLE }; /* (outside a room) */
+static const u8 sPgMainSolo[] = { ROW_VIDEO, ROW_AUDIO, ROW_CONTROLS, ROW_GAMEPLAY, ROW_PACKS, ROW_EXITTITLE }; /* (outside a room) */
 static int sExitConfirm; /* Exit to Title was pressed once: a second X within a few seconds really exits */
 /* (rooms are hosted and joined from the file select's Multiplayer menu, SELECT: here only the character and leaving the room are left) */
 static const u8 sPgNet[] = { OPT_NETCHAR, ROW_NETRULES, ROW_NETLEAVE };
@@ -130,8 +134,12 @@ static const u8 sPgNet[] = { OPT_NETCHAR, ROW_NETRULES, ROW_NETLEAVE };
  * room keeps the rules its host chose on the file select (Host a Game) */
 static const u8 sPgRules[] = { ROW_RULE0, ROW_RULE0 + 1, ROW_RULE0 + 2, ROW_RULE0 + 3, ROW_RULE0 + 4, ROW_RULE0 + 5 };
 static const u8 sPgGameplay[] = { OPT_GP_STAR, OPT_GP_PAUSE, OPT_GP_INTRO, OPT_GP_EXIT, OPT_GP_CAP, OPT_GP_HUD43, ROW_GPRESET };
-static const u8 sPgAudio[] = { ROW_MUSIC, ROW_SFX, ROW_SOUNDMODE, ROW_AUDRESET };
-static const u8 sPgVideo[] = { OPT_FPSCAP, OPT_PACING, OPT_OBJDIST, OPT_FARDIST, OPT_CULLOBJ, OPT_TEXPACK, OPT_SHOWFPS, OPT_SOUNDCPU, ROW_TVPAGE, OPT_RESET };
+static const u8 sPgAudio[] = { ROW_MUSIC, ROW_SFX, ROW_SOUNDMODE, OPT_SOUNDCPU, ROW_AUDRESET }; /* (Show Sound CPU was in Graphics) */
+static const u8 sPgVideo[] = { OPT_FPSCAP, OPT_PACING, OPT_OBJDIST, OPT_FARDIST, OPT_CULLOBJ, OPT_SHOWFPS, ROW_TVPAGE, OPT_RESET }; /* (Texture Pack: its own page) */
+static u8 sPgPacks[PACK_ROWS]; /* "Off" and the packs found: filled by psp_opt_page_rows */
+/* The pages that L and R go through, in this order (as sm64coopdx / SM64 Plus tabs); Multiplayer only in a room. The TV and Room Rules pages are
+ * inside Graphics and Multiplayer (B goes back to them), and the main list (OPTIONS) stays as the menu's first screen. */
+static const u8 sTabs[] = { PG_VIDEO, PG_AUDIO, PG_CTRL, PG_GAMEPLAY, PG_PACKS, PG_NET };
 static const u8 sPgTv[] = { OPT_TVOUT, OPT_TVASPECT, OPT_TVAREA, OPT_TVAREAY, OPT_TVSHIFT, ROW_TVRESET };
 static const u8 sPgCtrl[] = { ROW_BIND0, ROW_BIND0 + 1, ROW_BIND0 + 2, ROW_BIND0 + 3, ROW_BIND0 + 4, ROW_BIND0 + 5, ROW_BIND0 + 6,
                               ROW_BIND0 + 7, ROW_BIND0 + 8, ROW_BIND0 + 9, ROW_DEAD, ROW_CTRLRESET };
@@ -443,7 +451,7 @@ static int psp_opt_lang(void) {
 #endif
 }
 
-static const char *const sTrTitle[8][LANG_COUNT] = {
+static const char *const sTrTitle[9][LANG_COUNT] = {
     TR("OPTIONS", "OPTIONS", "OPTIONEN", "オプション"),
     TR("GRAPHICS", "GRAPHISMES", "GRAFIK", "グラフィック"),
     TR("AUDIO", "AUDIO", "AUDIO", "オーディオ"),
@@ -452,6 +460,7 @@ static const char *const sTrTitle[8][LANG_COUNT] = {
     TR("MULTIPLAYER", "MULTIJOUEUR", "MEHRSPIELER", "オンライン"),
     TR("RULES", "REGLES", "REGELN", "ルール"),
     TR("GAMEPLAY", "GAMEPLAY", "GAMEPLAY", "ゲームプレイ"), /* (the US HUD font has no J, Q, V, X or Z: no "Extras", see bin/segment2.c) */
+    TR("PACKS", "PACKS", "PAKETE", "パック"),
 };
 static const char *const sTrLabel[OPT_COUNT][LANG_COUNT] = {
     TR("FPS Limit", "Limite de FPS", "FPS-Limit", "FPSセイゲン"),
@@ -505,13 +514,16 @@ static const char *const sTrSndMode[3][LANG_COUNT] = {
     TR("Mono", "Mono", "Mono", "モノラル"),
     TR("Headset", "Casque", "Kopfhörer", "ヘッドホン"),
 };
-static const char *const sTrPage[5][LANG_COUNT] = {
+static const char *const sTrPage[6][LANG_COUNT] = {
     TR("Graphics", "Graphismes", "Grafik", "グラフィック"),
     TR("Audio", "Audio", "Audio", "オーディオ"),
     TR("Controls", "Commandes", "Steuerung", "コントロール"),
     TR("TV Settings", "Réglages TV", "TV-Einstellungen", "TVセッテイ"),
     TR("Gameplay", "Gameplay", "Gameplay", "ゲームプレイ"),
+    TR("Texture Packs", "Packs de textures", "Texturpakete", "テクスチャパック"),
 };
+static const char *const sTrPackOff[LANG_COUNT] = TR("Original textures", "Textures d'origine", "Originaltexturen", "オリジナル");
+static const char *const sTrInUse[LANG_COUNT] = TR("In use", "Utilisé", "Aktiv", "シヨウチュウ");
 static const char *const sTrAudio[3][LANG_COUNT] = {
     TR("Music Volume", "Volume musique", "Musiklautstärke", "オンガクボリューム"),
     TR("Effects Volume", "Volume effets", "Effektlautstärke", "コウカオンボリューム"),
@@ -635,6 +647,16 @@ static const char *psp_opt_label(int row) {
     if (row == ROW_TVPAGE) return LT(sTrPage[3]);
     if (row == ROW_GAMEPLAY) return LT(sTrPage[4]);
     if (row == ROW_GPRESET) return LT(sTrLabel[OPT_RESET]);
+    if (row == ROW_PACKS) return LT(sTrPage[5]);
+    if (IS_PACK_ROW(row)) {
+        const char *name = (row == ROW_PACK0) ? LT(sTrPackOff) : psp_opt_texpacks()[row - ROW_PACK0];
+        if (row - ROW_PACK0 == sVal[OPT_TEXPACK]) {
+            static char inUse[96]; /* (the pack in use says so after its name) */
+            snprintf(inUse, sizeof(inUse), "%s (%s)", name, LT(sTrInUse));
+            return inUse;
+        }
+        return name;
+    }
     if (row == ROW_TVRESET) return LT(sTrTvReset);
     if (row == ROW_DEAD) return LT(sTrDead);
     if (row == ROW_CTRLRESET) return LT(sTrLabel[OPT_RESET]);
@@ -645,7 +667,7 @@ static const char *psp_opt_label(int row) {
 static int psp_opt_is_action(int row) {
     return row == OPT_RESET || row == ROW_VIDEO || row == ROW_AUDIO || row == ROW_CONTROLS || row == ROW_TVPAGE || row == ROW_TVRESET || row == ROW_CTRLRESET || row == ROW_AUDRESET
         || row == ROW_NETPAGE || row == ROW_NETHOST || row == ROW_NETJOIN || row == ROW_NETLEAVE || row == ROW_NETRULES || row == ROW_EXITTITLE
-        || row == ROW_GAMEPLAY || row == ROW_GPRESET;
+        || row == ROW_GAMEPLAY || row == ROW_GPRESET || row == ROW_PACKS || IS_PACK_ROW(row);
 }
 
 /* can the "TV Output" row be used? (module loaded + slim PSP; the cable is not required). Queried now and then, not every frame. */
@@ -922,7 +944,8 @@ static int psp_opt_is_tv_row(int row) {
 static void psp_opt_reset(void) {
     int i;
     for (i = 0; i < OPT_RESET; i++) {
-        if (!psp_opt_is_tv_row(i) && i != OPT_NETCHAR && !OPT_IS_GP(i)) { /* (the character and the Gameplay page are not graphics settings) */
+        if (!psp_opt_is_tv_row(i) && i != OPT_NETCHAR && i != OPT_TEXPACK && i != OPT_SOUNDCPU && !OPT_IS_GP(i)) {
+            /* (the character, the texture pack, Show Sound CPU and the Gameplay page are on other pages, with their own resets) */
             sVal[i] = sDef[i];
         }
     }
@@ -961,6 +984,7 @@ static void psp_opt_reset_controls(void) {
 static void psp_opt_reset_audio(void) {
     sMusic = 100;
     sSfx = 100;
+    sVal[OPT_SOUNDCPU] = sDef[OPT_SOUNDCPU];
     psp_opt_set_sound_mode(0);
     psp_opt_apply();
 }
@@ -1269,27 +1293,42 @@ void psp_options_save_file(const char *filename) {
                "# You can also edit it by hand: one \"name = value\" per line, and everything after a # is a comment.\n"
                "# Lines that are missing or have a value that isn't understood keep their default.\n"
                "\n[Graphics]\n");
-    for (i = 0; i < OPT_RESET; i++) {
-#if !PSP_NETPLAY
-        if (i == OPT_NETCHAR) {
-            continue; /* multiplayer is not built in: its setting is not written (an old line in the file is simply ignored) */
+    {
+        /* one section per Options tab (Graphics, TV, Packs, Audio, Controls, Gameplay, Multiplayer). Loading does not depend on the section
+         * (an older file, with everything under [Graphics], still loads), except for [Gameplay]: see psp_cfg_line. */
+        static const u8 sGfxRows[] = { OPT_FPSCAP, OPT_PACING, OPT_SHOWFPS, OPT_OBJDIST, OPT_FARDIST, OPT_CULLOBJ };
+        static const u8 sTvRows[] = { OPT_TVOUT, OPT_TVASPECT, OPT_TVAREA, OPT_TVAREAY, OPT_TVSHIFT };
+        for (i = 0; i < (int) sizeof(sGfxRows); i++) {
+            psp_cfg_put(f, sRowKey[sGfxRows[i]], psp_opt_texts(sGfxRows[i])[sVal[sGfxRows[i]]], sComment[sGfxRows[i]]);
         }
-#endif
-        if (OPT_IS_GP(i)) {
-            continue; /* (its own section, below) */
+        fprintf(f, "\n[TV]\n");
+        for (i = 0; i < (int) sizeof(sTvRows); i++) {
+            psp_cfg_put(f, sRowKey[sTvRows[i]], psp_opt_texts(sTvRows[i])[sVal[sTvRows[i]]], sComment[sTvRows[i]]);
         }
-        psp_cfg_put(f, sRowKey[i], psp_opt_texts(i)[sVal[i]], sComment[i]);
     }
-    fprintf(f, "\n[Gameplay]\n"
-               "# All Off is the original game. In a Multiplayer room the room's rules decide instead.\n");
-    for (i = OPT_GP_STAR; i <= OPT_GP_HUD43; i++) {
-        psp_cfg_put(f, sRowKey[i], psp_opt_texts(i)[sVal[i]], sComment[i]);
-    }
+    fprintf(f, "\n[Packs]\n");
+    psp_cfg_put(f, sRowKey[OPT_TEXPACK], psp_opt_texts(OPT_TEXPACK)[sVal[OPT_TEXPACK]], sComment[OPT_TEXPACK]);
     fprintf(f, "\n[Audio]\n");
     snprintf(num, sizeof(num), "%d", sMusic);
     psp_cfg_put(f, "music_volume", num, "0 to 100 (100 = original volume)");
     snprintf(num, sizeof(num), "%d", sSfx);
     psp_cfg_put(f, "effects_volume", num, "0 to 100 (100 = original volume)");
+    psp_cfg_put(f, sRowKey[OPT_SOUNDCPU], psp_opt_texts(OPT_SOUNDCPU)[sVal[OPT_SOUNDCPU]], sComment[OPT_SOUNDCPU]);
+    fprintf(f, "\n[Controls]\n"
+               "# PSP buttons: Cross, Circle, Square, Triangle, L Trig, R Trig, Select, Start, D-Up, D-Down, D-Left, D-Right\n"
+               "# A Nintendo 64 button can use two PSP buttons if you join them with / (for example Circle/L Trig).\n"
+               "# A Button, B Button, Start and R Trigger can't be None.\n");
+    for (i = 0; i < NUM_BINDS; i++) {
+        psp_opt_mask_text(*sBind[i].mask, names, sizeof(names));
+        psp_cfg_put(f, sBindKey[i], names, sBindComment[i]);
+    }
+    snprintf(num, sizeof(num), "%u", configDeadzone);
+    psp_cfg_put(f, "stick_deadzone", num, "0 to 80 (how far the stick must move before it counts)");
+    fprintf(f, "\n[Gameplay]\n"
+               "# All Off is the original game. In a Multiplayer room the room's rules decide instead.\n");
+    for (i = OPT_GP_STAR; i <= OPT_GP_HUD43; i++) {
+        psp_cfg_put(f, sRowKey[i], psp_opt_texts(i)[sVal[i]], sComment[i]);
+    }
 #if PSP_NETPLAY
     {
         static const char *const sHsComment[PSP_NP_SET_COUNT] = {
@@ -1301,23 +1340,14 @@ void psp_options_save_file(const char *filename) {
             "Off or On (no Lakitu opening when a new file is started in a room)",
             "Off or On (START also pauses in the air, through doors and in first person)",
         };
-        fprintf(f, "\n[Multiplayer]\n"
-                   "# The rules of the rooms you host (file select: SELECT, Host a Game). Whoever joins plays by the host's rules.\n");
+        fprintf(f, "\n[Multiplayer]\n");
+        psp_cfg_put(f, sRowKey[OPT_NETCHAR], psp_opt_texts(OPT_NETCHAR)[sVal[OPT_NETCHAR]], sComment[OPT_NETCHAR]);
+        fprintf(f, "# The rules of the rooms you host (file select: SELECT, Host a Game). Whoever joins plays by the host's rules.\n");
         for (i = 0; i < PSP_NP_SET_COUNT; i++) {
             psp_cfg_put(f, sHsKey[i], sHsCfg[i][sHs[i]], sHsComment[i]);
         }
     }
 #endif
-    fprintf(f, "\n[Controls]\n"
-               "# PSP buttons: Cross, Circle, Square, Triangle, L Trig, R Trig, Select, Start, D-Up, D-Down, D-Left, D-Right\n"
-               "# A Nintendo 64 button can use two PSP buttons if you join them with / (for example Circle/L Trig).\n"
-               "# A Button, B Button, Start and R Trigger can't be None.\n");
-    for (i = 0; i < NUM_BINDS; i++) {
-        psp_opt_mask_text(*sBind[i].mask, names, sizeof(names));
-        psp_cfg_put(f, sBindKey[i], names, sBindComment[i]);
-    }
-    snprintf(num, sizeof(num), "%u", configDeadzone);
-    psp_cfg_put(f, "stick_deadzone", num, "0 to 80 (how far the stick must move before it counts)");
     {
         const int werr = ferror(f);
         fclose(f);
@@ -1671,6 +1701,15 @@ static const u8 *psp_opt_page_rows(int *n) {
         case PG_CTRL: *n = (int) sizeof(sPgCtrl); return sPgCtrl;
         case PG_TV: *n = (int) sizeof(sPgTv); return sPgTv;
         case PG_GAMEPLAY: *n = (int) sizeof(sPgGameplay); return sPgGameplay;
+        case PG_PACKS: {
+            int k;
+            (void) psp_opt_texpacks(); /* (sets sCount[OPT_TEXPACK]: "Off" + the packs found) */
+            *n = (sCount[OPT_TEXPACK] < PACK_ROWS) ? sCount[OPT_TEXPACK] : PACK_ROWS;
+            for (k = 0; k < *n; k++) {
+                sPgPacks[k] = (u8) (ROW_PACK0 + k);
+            }
+            return sPgPacks;
+        }
         case PG_NET: *n = (int) sizeof(sPgNet); return sPgNet;
 #if PSP_NETPLAY
         case PG_RULES: *n = (int) sizeof(sPgRules); return sPgRules;
@@ -1683,6 +1722,34 @@ static const u8 *psp_opt_page_rows(int *n) {
             *n = (int) sizeof(sPgMainSolo);
             return sPgMainSolo;
     }
+}
+
+/* Tabs: the main list's row that enters a page (B goes back to it; its label names the tab), and the page L / R go to. */
+static int psp_opt_page_entry(int page) {
+    switch (page) {
+        case PG_VIDEO: return ROW_VIDEO;
+        case PG_AUDIO: return ROW_AUDIO;
+        case PG_CTRL: return ROW_CONTROLS;
+        case PG_GAMEPLAY: return ROW_GAMEPLAY;
+        case PG_PACKS: return ROW_PACKS;
+        case PG_NET: return ROW_NETPAGE;
+        default: return -1;
+    }
+}
+static int psp_opt_tab_index(int page) {
+    const int n = psp_netplay_in_room() ? (int) sizeof(sTabs) : (int) sizeof(sTabs) - 1; /* (Multiplayer, the last one, only in a room) */
+    int i;
+    for (i = 0; i < n; i++) {
+        if (sTabs[i] == page) {
+            return i;
+        }
+    }
+    return -1;
+}
+static int psp_opt_tab_step(int dir) {
+    const int n = psp_netplay_in_room() ? (int) sizeof(sTabs) : (int) sizeof(sTabs) - 1;
+    const int i = psp_opt_tab_index(sPage);
+    return sTabs[(i < 0) ? 0 : (i + dir + n) % n];
 }
 
 static void psp_opt_draw(void) {
@@ -1741,6 +1808,12 @@ static void psp_opt_draw(void) {
         }
     }
     gSPDisplayList(gDisplayListHead++, dl_ia_text_begin);
+    if (psp_opt_tab_index(sPage) >= 0) {
+        /* a tab page: L and R at the sides of the title (they go to the previous / next tab) */
+        const int half = (psp_opt_lang() == LANG_JP) ? (int) ((f32) psp_opt_width(title) * 0.9f) : (int) strlen(LT(sTrTitle[sPage])) * 6;
+        psp_opt_text(160 - half - 18, 186, "L", 0);
+        psp_opt_text(160 + half + 18, 186, "R", 0);
+    }
     for (i = sScroll; i < sScroll + 4 && i < n; i++) {
         const int y = 140 - 32 * (i - sScroll);
         const int col = psp_opt_row_grey(rows[i]) ? ((i == sSel) ? 3 : 2) : ((i == sSel) ? 1 : 0);
@@ -2418,6 +2491,25 @@ static void psp_opt_enter_page(int page, int sel) {
     play_sound(SOUND_MENU_CHANGE_SELECT, gDefaultSoundArgs);
 }
 
+/* back to the main list, on the row of the page being left */
+static void psp_opt_back_to_main(int entry) {
+    const u8 *rows;
+    int n;
+    sPage = PG_MAIN;
+    rows = psp_opt_page_rows(&n);
+    psp_opt_enter_page(PG_MAIN, psp_opt_row_index(rows, n, entry));
+}
+
+/* enters a tab; Packs opens on the pack in use */
+static void psp_opt_enter_tab(int page) {
+    int sel = 0;
+    if (page == PG_PACKS) {
+        (void) psp_opt_texpacks();
+        sel = (sVal[OPT_TEXPACK] < PACK_ROWS) ? sVal[OPT_TEXPACK] : 0;
+    }
+    psp_opt_enter_page(page, sel);
+}
+
 int psp_options_pause_frame(int can_open) {
     struct Controller *c = gPlayer3Controller;
     const u8 *rows;
@@ -2520,6 +2612,12 @@ int psp_options_pause_frame(int can_open) {
             gfx_scegu_tv_cancel();
         }
     } else {
+        if (psp_opt_tab_index(sPage) >= 0 && (pressed & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER))) {
+            /* L / R: the previous / next tab (wraps around). On the tabs the R button does not close the menu: START does, and B goes back to the list. */
+            psp_opt_enter_tab(psp_opt_tab_step((pressed & PSP_CTRL_RTRIGGER) ? 1 : -1));
+            psp_opt_draw();
+            return 1;
+        }
         if (pressed & (configKeyStart | configKeyR)) {
             psp_opt_close();
             return psp_opt_closed_frame(c);
@@ -2531,16 +2629,12 @@ int psp_options_pause_frame(int can_open) {
             }
             if (sPage == PG_TV) {
                 psp_opt_enter_page(PG_VIDEO, psp_opt_row_index(sPgVideo, (int) sizeof(sPgVideo), ROW_TVPAGE)); /* from the TV page it goes back to Graphics, on the TV row */
-            } else if (sPage == PG_NET) {
-                psp_opt_enter_page(PG_MAIN, psp_opt_row_index(sPgMain, (int) sizeof(sPgMain), ROW_NETPAGE));
-            } else if (sPage == PG_GAMEPLAY) {
-                psp_opt_enter_page(PG_MAIN, psp_opt_row_index(sPgMain, (int) sizeof(sPgMain), ROW_GAMEPLAY)); /* (the same place in both main lists) */
 #if PSP_NETPLAY
             } else if (sPage == PG_RULES) {
                 psp_opt_enter_page(PG_NET, psp_opt_row_index(sPgNet, (int) sizeof(sPgNet), ROW_NETRULES));
 #endif
             } else {
-                psp_opt_enter_page(PG_MAIN, sPage - 1); /* the entry of the page being left */
+                psp_opt_back_to_main(psp_opt_page_entry(sPage)); /* the entry of the page being left */
             }
             psp_opt_draw();
             return 1;
@@ -2583,6 +2677,15 @@ int psp_options_pause_frame(int can_open) {
                 psp_opt_enter_page(PG_CTRL, 0);
             } else if (row == ROW_GAMEPLAY) {
                 psp_opt_enter_page(PG_GAMEPLAY, 0);
+            } else if (row == ROW_PACKS) {
+                psp_opt_enter_tab(PG_PACKS);
+            } else if (IS_PACK_ROW(row)) {
+                if (row - ROW_PACK0 != sVal[OPT_TEXPACK]) {
+                    sVal[OPT_TEXPACK] = row - ROW_PACK0; /* (the textures are made again from the next frame on: psp_opt_apply) */
+                    gPspOptChanges++;
+                    psp_opt_apply();
+                }
+                play_sound(SOUND_MENU_CHANGE_SELECT, gDefaultSoundArgs);
             } else if (row == ROW_GPRESET) {
                 psp_opt_reset_gameplay();
                 play_sound(SOUND_MENU_CHANGE_SELECT, gDefaultSoundArgs);

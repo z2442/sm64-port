@@ -2,7 +2,7 @@
 #define PSP_LPROF_H
 
 /* Game logic profile (PSP). It only measures while the log is active (Triangle + R); the result goes to
- * ms0:/sm64_profile.txt together with the rest of the columns (see prof_log_window in gfx_pc.c). When the log is off
+ * SM64PORT/logs/sm64_profile.txt together with the rest of the columns (see prof_log_window in gfx_pc.c). When the log is off
  * each macro is a comparison with zero. */
 #ifdef TARGET_PSP
 extern int sProfLogOn;

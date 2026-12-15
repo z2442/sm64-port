@@ -23,6 +23,7 @@
  */
 #include "psp_netplay.h"
 #include "psp_dve.h"
+#include "fs_utils.h"
 
 #if defined(TARGET_PSP) && PSP_NETPLAY
 
@@ -64,7 +65,7 @@ extern void psp_options_np_character_bump(int taken);              /* game/psp_o
 #define NP_RESEND_SAVE_US 250000U
 #define NP_PROG_MAX 96
 #define NP_PROG_RESEND_US 250000U
-#define NP_LOG "ms0:/sm64_net.txt" /* (memory stick root, like the other logs: easy to find) */
+#define NP_LOG "sm64_net.txt" /* (in SM64PORT/logs, see fs_log_path) */
 
 enum { PK_ADV = 1, PK_JOIN, PK_WELCOME, PK_SAVE, PK_SAVEACK, PK_PING, PK_PONG, PK_LEAVE, PK_PROGRESS, PK_PROGACK, PK_STATE, PK_NAME, PK_EVENT, PK_EVACK, PK_OBJ, PK_FLD };
 enum { REQ_NONE, REQ_HOST, REQ_JOIN, REQ_LEAVE, REQ_BROWSE, REQ_JOINROOM };
@@ -262,7 +263,7 @@ static uint8_t sTx[PSP_NP_FLD_BYTES + 64];
 
 /* ------------------------------------------------------------------ helpers */
 
-/* Short diagnostic log (ms0:/sm64_net.txt): every status change with its time, so a failure can be understood afterwards. Only in a diagnostic build
+/* Short diagnostic log (SM64PORT/logs/sm64_net.txt): every status change with its time, so a failure can be understood afterwards. Only in a diagnostic build
  * (make ... PSP_NETLOG=1): normal builds and releases write nothing. */
 static void np_log(const char *text) {
 #if !PSP_NETLOG
@@ -277,7 +278,11 @@ static void np_log(const char *text) {
     if (n >= (int) sizeof(line)) {
         line[sizeof(line) - 2] = '\n'; /* (a long text is cut, but the line still ends: the next one must not join it) */
     }
-    fd = sceIoOpen(NP_LOG, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
+    {
+        char path[FS_MAX_PATH];
+        fs_log_path(path, sizeof(path), NP_LOG);
+        fd = sceIoOpen(path, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
+    }
     if (fd >= 0) {
         sceIoWrite(fd, line, (n < (int) sizeof(line)) ? n : (int) sizeof(line) - 1);
         sceIoClose(fd);

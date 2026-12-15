@@ -214,3 +214,24 @@ void fs_prepare_parent_path(const char *filename) {
     fs_strip_filename(path);
     fs_ensure_directory(path);
 }
+
+void fs_log_path(char *buffer, size_t size, const char *name) {
+    static int s_logs_made = 0; /* (the folder is made once per run: the logs are written often, and a mkdir costs a memory stick access) */
+    char rel[64];
+
+    if (size == 0) {
+        return;
+    }
+#if defined(TARGET_PSP)
+    if (s_fs_base_path[0] == '\0') {
+        snprintf(buffer, size, "ms0:/%s", name); /* (before fs_init: the old place, the memory stick root) */
+        return;
+    }
+#endif
+    snprintf(rel, sizeof(rel), "logs/%s", name);
+    if (!s_logs_made) {
+        fs_prepare_parent_path(rel);
+        s_logs_made = 1;
+    }
+    fs_resolve_path(buffer, size, rel);
+}

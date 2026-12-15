@@ -9,7 +9,10 @@
 #include <pspkernel.h>
 #include <pspiofilemgr.h>
 
-#define PLOG_FILE "ms0:/sm64_power.txt"
+#include "fs_utils.h"
+
+#define PLOG_FILE "sm64_power.txt" /* (in SM64PORT/logs, see fs_log_path: the path is taken once, in psp_plog_start) */
+static char sPlogPath[FS_MAX_PATH] = "ms0:/" PLOG_FILE;
 #define PLOG_BYTES 24576
 #define PLOG_SAMPLE_US 100000U  /* audio sample period after a wake-up */
 #define PLOG_SAMPLE_FOR_US 4000000U
@@ -73,7 +76,7 @@ static void plog_flush(void) {
     if (n == 0 && lost == 0) {
         return;
     }
-    fd = sceIoOpen(PLOG_FILE, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
+    fd = sceIoOpen(sPlogPath, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
     if (fd < 0) {
         return;
     }
@@ -115,9 +118,10 @@ void psp_plog_start(void) {
     if (sThread >= 0) {
         return;
     }
+    fs_log_path(sPlogPath, sizeof(sPlogPath), PLOG_FILE);
     {
         /* a separator, so the runs can be told apart in the file */
-        SceUID fd = sceIoOpen(PLOG_FILE, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
+        SceUID fd = sceIoOpen(sPlogPath, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
         if (fd >= 0) {
             static const char sep[] = "\n===== boot =====\n";
             sceIoWrite(fd, sep, sizeof(sep) - 1);
