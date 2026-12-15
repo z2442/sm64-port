@@ -994,8 +994,17 @@ $(BUILD_DIR)/linkfile_me.prx: $(PSPSDK_PREFIX)/lib/linkfile.prx tools/psp/me_lin
 $(EXE): $(BUILD_DIR)/linkfile_me.prx
 endif
 endif
-$(EXE): $(O_FILES) $(MIO0_FILES:.mio0=.o) $(SOUND_OBJ_FILES) $(ULTRA_O_FILES) $(GODDARD_O_FILES) Makefile
-	$(LD) -L $(BUILD_DIR) -o $@ $(O_FILES) $(SOUND_OBJ_FILES) $(ULTRA_O_FILES) $(GODDARD_O_FILES) $(LDFLAGS)
+ifeq ($(TARGET_PSP),1)
+# Texture packs (src/pc/gfx/psp_texpack.c): the table of this build's texture names, by the hash of their data. It is made from the
+# textures already built, so it goes after all the other objects (it holds no game data, only hashes and names).
+PSP_TEXNAMES_O := $(BUILD_DIR)/psp_texnames.o
+$(BUILD_DIR)/psp_texnames.c: $(O_FILES) tools/psp/gen_texnames.py
+	$(PYTHON) tools/psp/gen_texnames.py $(BUILD_DIR) $@
+$(PSP_TEXNAMES_O): $(BUILD_DIR)/psp_texnames.c
+	$(CC) -c $(CFLAGS) -o $@ $<
+endif
+$(EXE): $(O_FILES) $(PSP_TEXNAMES_O) $(MIO0_FILES:.mio0=.o) $(SOUND_OBJ_FILES) $(ULTRA_O_FILES) $(GODDARD_O_FILES) Makefile
+	$(LD) -L $(BUILD_DIR) -o $@ $(O_FILES) $(PSP_TEXNAMES_O) $(SOUND_OBJ_FILES) $(ULTRA_O_FILES) $(GODDARD_O_FILES) $(LDFLAGS)
 ifeq ($(TARGET_PSP),1)
 	@if [ "$(PROFILE_PSP)" != "1" ]; then $(PYTHON) tools/psp/me_linkfile.py check $@; fi
 	psp-fixup-imports $@

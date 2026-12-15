@@ -1,4 +1,4 @@
-# Imagen para compilar la version PSP: el compilador (pspdev) mas las herramientas que pide el Makefile.
-# Se construye UNA sola vez (lo hace build_psp.ps1); asi no se reinstalan python/build-base/audiofile en cada compilacion.
+# Image to build the PSP version: the compiler (pspdev) plus the tools the Makefile needs.
+# It is built ONCE (build_psp.ps1 does it), so python/build-base/audiofile are not installed again on every build.
 FROM pspdev/pspdev:latest
 RUN apk add --no-cache python3 build-base audiofile-dev

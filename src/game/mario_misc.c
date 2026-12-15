@@ -94,9 +94,9 @@ struct GraphNodeObject gMirrorRemote; /* PSP WLAN multiplayer: the same for the 
 /* 60 fps for Mario's head (title and game over screens). Goddard makes its own matrices and vertices once per tick into two
  * buffers that take turns, so the previous tick's list is still intact. For the in-between frame, a copy of this tick's
  * list is made where each matrix (and group of vertices) is halfway between the previous tick's matching one and this
- * one's: Goddard emits its joints in the same order every tick, so they are paired by their place counted from the end.
- * If a pair is too different to be the same joint, or there is no room in the draw list, that part (or the whole head)
- * is drawn as in this tick, as before. Only the lists that change are copied. */
+ * one's (gd_pair_matrices says which one is which, the sparks included). If a joint turned too much to be averaged, or
+ * there is no room in the draw list, the whole head is drawn as in this tick, as before. Only the lists that change
+ * are copied. */
 #include <string.h>
 extern Gfx *gGeoGeneratedListInterp;
 static Gfx *sGdPrevList[4];
@@ -105,6 +105,11 @@ static u32 sGdPrevTimer[4];
 #define GD_MAX_FLAT 1024
 static const Mtx *sGdPrevMtx[GD_MAX_FLAT];
 static u32 sGdPrevMtxSig[GD_MAX_FLAT];
+static const Mtx *sGdCurMtx[GD_MAX_FLAT];
+static u32 sGdCurMtxSig[GD_MAX_FLAT];
+static s16 sGdPair[GD_MAX_FLAT];   /* this tick's n-th matrix -> the previous tick's one it is (-1: none) */
+static int sGdAbort;
+static u8 sGdParticle[GD_MAX_FLAT]; /* (this tick's n-th matrix is a particle: if it cannot be averaged it is just left) */
 static const Gfx *sGdPrevVtx[GD_MAX_FLAT];
 static int sGdPrevMtxN, sGdPrevVtxN, sGdMtxK, sGdVtxK;
 
@@ -154,13 +159,16 @@ static void gd_flatten(const Gfx *g, int depth, int *nm, int *nv, int store) {
     for (; guard < 4096; g++, guard++) {
         u8 op = (u8) (g->words.w0 >> 24);
         if (op == G_MTX) {
-            if (store && *nm < GD_MAX_FLAT) {
+            if (store == 1 && *nm < GD_MAX_FLAT) {
                 sGdPrevMtx[*nm] = (const Mtx *) g->words.w1;
                 sGdPrevMtxSig[*nm] = gd_mtx_sig(g, depth);
+            } else if (store == 2 && *nm < GD_MAX_FLAT) {
+                sGdCurMtx[*nm] = (const Mtx *) g->words.w1;
+                sGdCurMtxSig[*nm] = gd_mtx_sig(g, depth);
             }
             (*nm)++;
         } else if (op == G_VTX) {
-            if (store && *nv < GD_MAX_FLAT) {
+            if (store == 1 && *nv < GD_MAX_FLAT) {
                 sGdPrevVtx[*nv] = g;
             }
             (*nv)++;
@@ -198,18 +206,15 @@ static const Gfx *gd_interp_copy(const Gfx *list, int depth) {
     for (i = 0; i < n; i++) {
         u8 op = (u8) (out[i].words.w0 >> 24);
         if (op == G_MTX) {
-            const int k = sGdMtxK++; /* (already counted from the end: see gd_interp_list) */
+            const int kc = sGdMtxK++;
+            const int k = (kc >= 0 && kc < GD_MAX_FLAT) ? sGdPair[kc] : -1;
             const float *mc = &((const Mtx *) out[i].words.w1)->m[0][0];
             const float *mp;
             float diff = 0.0f, size = 0.0f;
             Mtx *mo;
             int e;
-            const u32 sig = gd_mtx_sig(&list[i], depth);
-            /* The sparks (one matrix and a one-vertex list each) are left as they are: there are more or fewer of them each
-             * tick and nothing says which one is which, so averaging two would draw a spark where there is none. */
-            if (sig == ((2u << 24) | 1u) || k < 0 || k >= sGdPrevMtxN || k >= GD_MAX_FLAT
-                || (const float *) (mp = &sGdPrevMtx[k]->m[0][0]) == mc || sGdPrevMtxSig[k] != sig) {
-                continue;
+            if (k < 0 || (const float *) (mp = &sGdPrevMtx[k]->m[0][0]) == mc) {
+                continue; /* (no pair: as it is) */
             }
             for (e = 0; e < 16; e++) {
                 if ((e & 3) != 3 && e < 12) { /* the rotation and scale part (the 3x3 corner) */
@@ -217,10 +222,18 @@ static const Gfx *gd_interp_copy(const Gfx *list, int depth) {
                     size += fabsf(mc[e]);
                 }
             }
-            /* A joint that turned a lot in one tick (an eyelid snapping open...) is not averaged: halfway between two very
-             * different rotations is a squashed one, not the rotation in between. Nor one that is not the same joint. */
-            if (diff > size * 0.25f || (mo = alloc_display_list(sizeof(Mtx))) == NULL) {
-                continue; /* as it is */
+            /* A joint that turned a lot in one tick (an eyelid snapping open...) cannot be averaged: halfway between two
+             * very different rotations is a squashed one. Then the whole head is drawn as in this tick (averaging the other
+             * joints but not this one would pull the head out of shape for that frame). */
+            if (diff > size * 0.25f) {
+                if (!sGdParticle[kc]) {
+                    sGdAbort = 1;
+                }
+                continue;
+            }
+            if ((mo = alloc_display_list(sizeof(Mtx))) == NULL) {
+                sGdAbort = 1;
+                continue;
             }
             for (e = 0; e < 16; e++) {
                 (&mo->m[0][0])[e] = (mp[e] + mc[e]) * 0.5f;
@@ -273,20 +286,127 @@ static const Gfx *gd_interp_copy(const Gfx *list, int depth) {
     return out;
 }
 
+#define GD_SPARK_SIG ((2u << 24) | 1u) /* a matrix followed by a one-vertex list: a spark */
+
+/* Pairs this tick's matrices with the previous tick's. Each kind of joint (what its matrix is used for, gd_mtx_sig) is
+ * paired on its own. If both ticks have the same number of that kind and it is not a spark: in order, Goddard draws its
+ * joints in the same order every tick. Otherwise (sparks and stars come and go): Goddard keeps its particles in a list,
+ * so the ones that are still alive keep their order, and new ones are added and dead ones taken out; the two sequences
+ * are aligned (with gaps for the new and dead ones) so that each particle is paired with one close enough to be itself
+ * one tick later. */
+#define GD_SEQ_MAX 96
+static float sGdAlign[GD_SEQ_MAX + 1][GD_SEQ_MAX + 1];
+
+static float gd_particle_dist(int ci, int pj) {
+    const float *mc = &sGdCurMtx[ci]->m[0][0];
+    const float *mp = &sGdPrevMtx[pj]->m[0][0];
+    return fabsf(mp[12] - mc[12]) + fabsf(mp[13] - mc[13]) + fabsf(mp[14] - mc[14]);
+}
+
+static void gd_align_particles(const s16 *cs, int nc, const s16 *ps, int np) {
+    const float gap = 90.0f;   /* a particle born or gone */
+    const float maxD = 150.0f; /* farther than this from where it was: not the same particle */
+    int i, j;
+    for (i = nc; i >= 0; i--) {
+        for (j = np; j >= 0; j--) {
+            float best;
+            if (i == nc) {
+                sGdAlign[i][j] = gap * (np - j);
+                continue;
+            }
+            if (j == np) {
+                sGdAlign[i][j] = gap * (nc - i);
+                continue;
+            }
+            best = MIN(sGdAlign[i + 1][j], sGdAlign[i][j + 1]) + gap;
+            {
+                const float d = gd_particle_dist(cs[i], ps[j]);
+                if (d <= maxD && sGdAlign[i + 1][j + 1] + d < best) {
+                    best = sGdAlign[i + 1][j + 1] + d;
+                }
+            }
+            sGdAlign[i][j] = best;
+        }
+    }
+    for (i = 0, j = 0; i < nc && j < np; ) {
+        const float d = gd_particle_dist(cs[i], ps[j]);
+        if (d <= maxD && sGdAlign[i][j] == sGdAlign[i + 1][j + 1] + d) {
+            sGdPair[cs[i]] = ps[j];
+            i++;
+            j++;
+        } else if (sGdAlign[i][j] == sGdAlign[i + 1][j] + gap) {
+            i++;
+        } else {
+            j++;
+        }
+    }
+}
+
+static void gd_pair_matrices(int nc, int np) {
+    static s16 cs[GD_SEQ_MAX], ps[GD_SEQ_MAX];
+    static u8 done[GD_MAX_FLAT];
+    int i, j;
+    memset(done, 0, nc);
+    for (i = 0; i < nc; i++) {
+        sGdPair[i] = -1;
+        sGdParticle[i] = 0;
+    }
+    for (i = 0; i < nc; i++) {
+        const u32 sig = sGdCurMtxSig[i];
+        int ncs = 0, nps = 0, k;
+        if (done[i]) {
+            continue;
+        }
+        for (j = i; j < nc; j++) {
+            if (sGdCurMtxSig[j] == sig) {
+                done[j] = 1;
+                if (ncs < GD_SEQ_MAX) {
+                    cs[ncs] = (s16) j;
+                }
+                ncs++;
+            }
+        }
+        for (j = 0; j < np; j++) {
+            if (sGdPrevMtxSig[j] == sig) {
+                if (nps < GD_SEQ_MAX) {
+                    ps[nps] = (s16) j;
+                }
+                nps++;
+            }
+        }
+        if (ncs == nps && sig != GD_SPARK_SIG && ncs <= GD_SEQ_MAX) {
+            for (k = 0; k < ncs; k++) {
+                sGdPair[cs[k]] = ps[k]; /* a joint of the head: same place in the order */
+            }
+        } else if (ncs <= GD_SEQ_MAX && nps <= GD_SEQ_MAX) {
+            for (k = 0; k < ncs; k++) {
+                sGdParticle[cs[k]] = 1;
+            }
+            gd_align_particles(cs, ncs, ps, nps);
+        }
+    }
+}
+
 static Gfx *gd_interp_list(const Gfx *cur, const Gfx *prev) {
     int curMtxN = 0, curVtxN = 0;
+    u8 *mark = gGfxPoolEnd;
     const Gfx *res;
     sGdPrevMtxN = sGdPrevVtxN = 0;
     gd_flatten(prev, 0, &sGdPrevMtxN, &sGdPrevVtxN, 1);
-    gd_flatten(cur, 0, &curMtxN, &curVtxN, 0);
+    gd_flatten(cur, 0, &curMtxN, &curVtxN, 2);
     if (sGdPrevMtxN > GD_MAX_FLAT || curMtxN > GD_MAX_FLAT) {
         return NULL;
     }
-    /* Counted from the end: the sparks come first and there are more or fewer of them each tick, the head's joints come
-     * after them, always the same ones. (A spark paired with another one is let through only if it barely moved.) */
-    sGdMtxK = sGdPrevMtxN - curMtxN;
+    gd_pair_matrices(curMtxN, sGdPrevMtxN);
+    sGdMtxK = 0;
+    /* vertex groups: counted from the end (the sparks' ones come first and are left alone anyway) */
     sGdVtxK = (sGdPrevVtxN > GD_MAX_FLAT || curVtxN > GD_MAX_FLAT) ? -100000 : sGdPrevVtxN - curVtxN;
+    sGdAbort = 0;
     res = gd_interp_copy(cur, 0);
+    if (sGdAbort) {
+        gGfxPoolEnd = mark; /* (give the copy back) */
+        return NULL;
+    }
     return (res != cur) ? (Gfx *) res : NULL;
 }
 #endif

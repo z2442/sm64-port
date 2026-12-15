@@ -132,7 +132,7 @@ enum { BR_SCAN, BR_JOIN, BR_NET, BR_ADV, BR_LEAVE, BR_GONE, BR_IDLE, BR_TOJOIN }
 #define NP_BR_ADV_US 2500000U    /* its ADV (sent every 500 ms) */
 #define NP_BR_GONE_US 3000000U   /* leaving its group */
 static int sBrowse;              /* 1: browsing (no room joined to play) */
-static int sBrPhase, sBrIdx, sBrCount, sBrJoin = -1, sBrDisc;
+static int sBrPhase, sBrIdx, sBrCount, sBrJoin = -1;
 static uint32_t sTBr;
 static struct SceNetAdhocctlScanInfo sBrScan[PSP_NP_MAX_ROOMS];
 static uint32_t sBrSession[PSP_NP_MAX_ROOMS];

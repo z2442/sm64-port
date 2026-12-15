@@ -127,6 +127,7 @@ struct TextureHashmapNode {
     uint8_t cms, cmt;
 #if defined(TARGET_PSP)
     uint8_t mirror_s, mirror_t;
+    uint8_t pack_shift_s, pack_shift_t; /* texture pack: the replacement is 1 << shift times the original's size (0: the original) */
 #endif
     bool linear_filter;
 } __attribute__((packed, aligned(4)));
@@ -1208,6 +1209,8 @@ static bool gfx_texture_cache_lookup(int tile, struct TextureHashmapNode **n, co
 #if defined(TARGET_PSP)
     (*node)->mirror_s = mirror_s;
     (*node)->mirror_t = mirror_t;
+    (*node)->pack_shift_s = 0;
+    (*node)->pack_shift_t = 0;
 #endif
     (*node)->next = NULL;
     (*node)->texture_addr = orig_addr;
@@ -1393,6 +1396,52 @@ static void import_texture_ci8(int tile) {
     gfx_upload_texture(tile, rgba32_buf, width, height, GU_PSM_8888);
 }
 
+#if defined(TARGET_PSP)
+#include "psp_texpack.h"
+/* Texture packs (psp_texpack.c): if the pack has a replacement for this texture, it is uploaded instead of the original. Its size must be the
+ * same power-of-two multiple of the original's in both directions; the 3D triangles use coordinates relative to the texture's size, so they
+ * need nothing else, and the 2D rectangles (texts, the HUD) are scaled by pack_shift_s/t. */
+/* Drops every texture already made (another texture pack was chosen: they are made again, with or without it). Only at the start of
+ * gfx_run, before anything of the frame is drawn (psp_texpack_frame). */
+static void gfx_psp_clear_texture_cache(void) {
+    gfx_scegu_sync_all();
+    texman_clear();
+    gfx_texture_cache.pool_pos = 0;
+    memset(gfx_texture_cache.pool, 0, sizeof(gfx_texture_cache.pool));
+    memset(gfx_texture_cache.hashmap, 0, sizeof(gfx_texture_cache.hashmap));
+    rdp.textures_changed[0] = true;
+    rdp.textures_changed[1] = true;
+}
+
+static bool psp_import_texture_from_pack(int tile, uint8_t siz) {
+    const uint8_t *buf;
+    uint32_t w, h, ow, oh, line = rdp.texture_tile.line_size_bytes, sx = 0, sy = 0;
+    unsigned int type;
+    if (line == 0) {
+        return false;
+    }
+    /* the original's size, as import_texture_* work it out */
+    switch (siz) {
+        case G_IM_SIZ_4b: ow = line * 2; oh = rdp.loaded_texture[tile].size_bytes / line; break;
+        case G_IM_SIZ_8b: ow = line; oh = rdp.loaded_texture[tile].size_bytes / line; break;
+        case G_IM_SIZ_16b: ow = line / 2; oh = rdp.loaded_texture[tile].size_bytes / line; break;
+        default: ow = line / 2; oh = (rdp.loaded_texture[tile].size_bytes / 2) / line; break;
+    }
+    if (!psp_texpack_get(rdp.loaded_texture[tile].addr, rdp.loaded_texture[tile].size_bytes, ow, oh, &buf, &w, &h, &type)) {
+        return false;
+    }
+    while ((ow << sx) < w && sx < 4) sx++;
+    while ((oh << sy) < h && sy < 4) sy++;
+    if ((ow << sx) != w || (oh << sy) != h) {
+        return false; /* not a whole power-of-two multiple of the original: the original is used */
+    }
+    rendering_state.textures[tile]->pack_shift_s = (uint8_t) sx;
+    rendering_state.textures[tile]->pack_shift_t = (uint8_t) sy;
+    gfx_upload_texture(tile, buf, w, h, type);
+    return true;
+}
+#endif
+
 static void import_texture(int tile) {
     uint8_t fmt = rdp.texture_tile.fmt;
     uint8_t siz = rdp.texture_tile.siz;
@@ -1400,6 +1449,11 @@ static void import_texture(int tile) {
     if (gfx_texture_cache_lookup(tile, &rendering_state.textures[tile], rdp.loaded_texture[tile].addr, fmt, siz)) {
         return;
     }
+#if defined(TARGET_PSP)
+    if (fmt != G_IM_FMT_CI && psp_import_texture_from_pack(tile, siz)) {
+        return;
+    }
+#endif
     
     //int t0 = get_time();
     if (fmt == G_IM_FMT_RGBA) {
@@ -3222,6 +3276,12 @@ static void gfx_sp_tri1_2d(uint8_t vtx1_idx, uint8_t vtx2_idx, UNUSED uint8_t vt
         if (use_texture) {
             short u = (v_arr[i]->u - rdp.texture_tile.uls * 8)/ 32;
             short v = (v_arr[i]->v - rdp.texture_tile.ult * 8) / 32;
+#if defined(TARGET_PSP)
+            if (rendering_state.textures[0] != NULL) { /* a texture pack's bigger replacement (2D coordinates are in texels) */
+                u = (short) (u << rendering_state.textures[0]->pack_shift_s);
+                v = (short) (v << rendering_state.textures[0]->pack_shift_t);
+            }
+#endif
             /*
             if ((rdp.other_mode_h & (3U << G_MDSFT_TEXTFILT)) != G_TF_POINT) {
                 // Linear filter adds 0.5f to the coordinates
@@ -3276,6 +3336,12 @@ static void gfx_sp_quad_flip_2d(void) {
         if (use_texture) {
             q[i].u = (short)(((short)us[i] - rdp.texture_tile.uls * 8) / 32);
             q[i].v = (short)(((short)vs[i] - rdp.texture_tile.ult * 8) / 32);
+#if defined(TARGET_PSP)
+            if (rendering_state.textures[0] != NULL) { /* a texture pack's bigger replacement (2D coordinates are in texels) */
+                q[i].u = (short) (q[i].u << rendering_state.textures[0]->pack_shift_s);
+                q[i].v = (short) (q[i].v << rendering_state.textures[0]->pack_shift_t);
+            }
+#endif
         }
         q[i].color = gfx_get_vertex_color(comb, use_alpha, &ul->color, 0.0f, false);
     }
@@ -4313,6 +4379,7 @@ int total_frame_counter;
 int frame_counter;
 
 void gfx_init(struct GfxWindowManagerAPI *wapi, struct GfxRenderingAPI *rapi, const char *game_name, bool start_in_fullscreen) {
+
     gfx_wapi = wapi;
     gfx_rapi = rapi;
     gfx_wapi->init(game_name, start_in_fullscreen);
@@ -4921,7 +4988,7 @@ static unsigned int sLastAsyncS;       /* last GE queue measured in an async pre
  * frame, the main thread is already doing the next tick's logic. That logic and the sending of the 2nd frame fit in the gap of a vblank
  * (PSP60_BUDGET_US); only what goes beyond that delays the sending of the 1st frame. With replay, sending the 2nd frame is almost nothing. */
 static int sLastF2Async;               /* the previous 2nd frame was presented asynchronously */
-static unsigned int sLastF2E = 1000;   /* su parche + envio (us) */
+static unsigned int sLastF2E = 1000;   /* its patching + sending (us) */
 int gPspReplayEma = 0;                 /* 0..1000: recent fraction of 2nd frames that replayed the list (rises by itself at 30 fps to retry) */
 static unsigned int sTickPre;          /* longest pre-draw time (logic) of the current tick's frames */
 static unsigned int sTickMaxA;
@@ -5179,6 +5246,13 @@ void gfx_run(Gfx *commands) {
     //double t0 = gfx_wapi->get_time();
     unsigned int t0 = sceKernelLibcClock();
     gfx_rapi->start_frame();
+#if defined(TARGET_PSP)
+    /* another texture pack was chosen in the menu: the textures are made again (here, with this frame's list open and nothing of it
+     * drawn yet; the same as when the texture cache is full) */
+    if (psp_texpack_frame()) {
+        gfx_psp_clear_texture_cache();
+    }
+#endif
 #ifdef TARGET_PSP
     {
         extern int gPspTvStateDirty; /* gfx_scegu.c: the previous frame's TV pass changed the GE state */

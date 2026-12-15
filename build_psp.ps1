@@ -1,17 +1,17 @@
-# Compila SM64 para PSP dentro de Docker.
+# Builds SM64 for the PSP inside Docker.
 #
-#   .\build_psp.ps1                  -> version US, -O3 (el de siempre). Resultado: build\us_psp\mario64\ (EBOOT.PBP + SM64.PRX)
-#   .\build_psp.ps1 -Version eu      -> otra version: us (por defecto), jp, eu o sh. Resultado: build\eu_psp\mario64\
-#                                       (necesita baserom.<version>.z64 junto al Makefile)
-#   .\build_psp.ps1 -Opt O2          -> -O2 sin alinear funciones. Resultado: build_O2\us_psp\mario64\ (EBOOT.PBP + SM64.PRX)
-#   .\build_psp.ps1 -Clean           -> borra antes la compilacion de esa version y configuracion (las otras versiones no se tocan)
-#   .\build_psp.ps1 -Rebuild      -> vuelve a construir la imagen de Docker (si cambias Dockerfile.psp, o para actualizar el compilador:
-#                                       descarga el pspdev/pspdev:latest mas nuevo)
-#   .\build_psp.ps1 -Version eu -Release -> ademas del build normal, prepara el release SIN datos de la ROM (instalador en la PSP):
-#                                       dist\psp_release\eu\PSP\GAME\SM64_EU\ (copia la carpeta PSP al Memory Stick). Solo con -Opt O3.
-#                                       Con -Fast se salta la comprobacion lenta de que no queda nada de la ROM en la plantilla.
+#   .\build_psp.ps1                  -> US version, -O3 (the usual one). Result: build\us_psp\mario64\ (EBOOT.PBP + SM64.PRX)
+#   .\build_psp.ps1 -Version eu      -> another version: us (default), jp, eu or sh. Result: build\eu_psp\mario64\
+#                                       (needs baserom.<version>.z64 next to the Makefile)
+#   .\build_psp.ps1 -Opt O2          -> -O2 without function alignment. Result: build_O2\us_psp\mario64\ (EBOOT.PBP + SM64.PRX)
+#   .\build_psp.ps1 -Clean           -> first deletes the build of that version and configuration (the other versions are not touched)
+#   .\build_psp.ps1 -Rebuild         -> builds the Docker image again (if you change Dockerfile.psp, or to update the compiler:
+#                                       it downloads the newest pspdev/pspdev:latest)
+#   .\build_psp.ps1 -Version eu -Release -> besides the normal build, makes the release WITHOUT any data from the ROM (installer on the PSP):
+#                                       dist\psp_release\eu\PSP\GAME\SM64_EU\ (copy the PSP folder to the Memory Stick). Only with -Opt O3.
+#                                       With -Fast the slow check that nothing from the ROM is left in the template is skipped.
 #
-# Cada configuracion usa su propia carpeta de compilacion, asi se puede cambiar de -O3 a -O2 sin borrar nada ni recompilar todo.
+# Each configuration has its own build folder, so you can switch between -O3 and -O2 without deleting anything or rebuilding everything.
 param(
     [ValidateSet("us", "jp", "eu", "sh")][string]$Version = "us",
     [ValidateSet("O3", "O2")][string]$Opt = "O3",
@@ -24,15 +24,15 @@ param(
 $img = "sm64psp"
 Set-Location $PSScriptRoot
 
-# 1) imagen (solo la primera vez, o con -Rebuild). Se manda por stdin: no se envia la carpeta del proyecto como contexto.
+# 1) the image (only the first time, or with -Rebuild). Sent through stdin: the project folder is not sent as the build context.
 docker image inspect $img *> $null
 if ($Rebuild -or $LASTEXITCODE -ne 0) {
-    Write-Host "Construyendo la imagen $img ..."
+    Write-Host "Building the $img image ..."
     Get-Content Dockerfile.psp | docker build --pull -t $img -
-    if ($LASTEXITCODE -ne 0) { Write-Host "Fallo al construir la imagen"; exit 1 }
+    if ($LASTEXITCODE -ne 0) { Write-Host "Building the image failed"; exit 1 }
 }
 
-# 2) carpeta de compilacion y opciones de cada configuracion (el Makefile lee PSP_OPT / PSP_FALIGN del entorno)
+# 2) build folder and options of each configuration (the Makefile reads PSP_OPT / PSP_FALIGN from the environment)
 if ($Opt -eq "O2") {
     $buildDir = "build_O2"
     $envArgs = @("-e", "PSP_OPT=-O2", "-e", "PSP_FALIGN=")
@@ -43,31 +43,31 @@ if ($Opt -eq "O2") {
 
 $outDir = "$buildDir\${Version}_psp"
 if ($Clean -and (Test-Path $outDir)) {
-    Write-Host "Borrando $outDir ..."
+    Write-Host "Deleting $outDir ..."
     Remove-Item -Recurse -Force $outDir
 }
 
-# comprobar las ROM necesarias antes de empezar
+# check the ROMs it needs before starting
 $roms = @("baserom.$Version.z64")
 foreach ($r in $roms) {
-    if (-not (Test-Path $r)) { Write-Host "Falta $r (debe estar junto al Makefile, con ese nombre exacto)"; exit 1 }
+    if (-not (Test-Path $r)) { Write-Host "$r is missing (it must be next to the Makefile, with that exact name)"; exit 1 }
 }
 
-# 3) compilar
+# 3) build
 $jobs = $env:NUMBER_OF_PROCESSORS
 if (-not $jobs) { $jobs = 8 }
 $target = "pbp"
 $extra = @()
 if ($Release) {
-    if ($Opt -ne "O3") { Write-Host "-Release solo se puede combinar con -Opt O3"; exit 1 }
+    if ($Opt -ne "O3") { Write-Host "-Release can only be used with -Opt O3"; exit 1 }
     $target = "release"
     if ($Fast) { $extra += "FAST=1" }
 }
 docker run --rm @envArgs -v "${PWD}:/sm64" -w /sm64 $img make TARGET_PSP=1 $target VERSION=$Version "-j$jobs" "BUILD_DIR_BASE=$buildDir" @extra
-if ($LASTEXITCODE -ne 0) { Write-Host "La compilacion fallo"; exit 1 }
+if ($LASTEXITCODE -ne 0) { Write-Host "The build failed"; exit 1 }
 
 Write-Host ""
-Write-Host "Listo: $buildDir\${Version}_psp\mario64\  (copia EBOOT.PBP y SM64.PRX juntos a la misma carpeta de la PSP)"
+Write-Host "Done: $buildDir\${Version}_psp\mario64\  (copy EBOOT.PBP and SM64.PRX together to the same folder on the PSP)"
 if ($Release) {
-    Write-Host "Release sin datos de la ROM: dist\psp_release\$Version\PSP\GAME\SM64_$($Version.ToUpper())\  (copia la carpeta PSP al Memory Stick; la ROM va en data\)"
+    Write-Host "Release without ROM data: dist\psp_release\$Version\PSP\GAME\SM64_$($Version.ToUpper())\  (copy the PSP folder to the Memory Stick; the ROM goes in data\)"
 }
