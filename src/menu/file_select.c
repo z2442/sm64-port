@@ -21,7 +21,7 @@
 #include "sm64.h"
 #ifdef TARGET_PSP
 #include <pspctrl.h>
-#include "game/psp_options.h" /* the Multiplayer menu (SELECT): psp_options_fs_update / psp_options_fs_draw */
+#include "game/psp_options.h" /* the Options menu on the file select (SELECT): psp_options_fs_update / psp_options_fs_draw */
 #endif
 #include "text_strings.h"
 
@@ -1719,7 +1719,7 @@ void handle_controller_cursor_input(void) {
  * to be usable on the file select.
  */
 #ifdef TARGET_PSP
-static int sPspCursorFrozen; /* the Multiplayer menu is open: the hand stays where it was, drawn under the menu, and ignores the stick and buttons */
+static int sPspCursorFrozen; /* the Options menu (SELECT) is open: the hand stays where it was, drawn under the menu, and ignores the stick and buttons */
 #endif
 void print_menu_cursor(void) {
     extern int hack_adjust;
@@ -2894,7 +2894,7 @@ Gfx *geo_file_select_strings_and_menu_cursor(s32 callContext, UNUSED struct Grap
     if (callContext == GEO_CONTEXT_RENDER) {
         print_file_select_strings();
 #ifdef TARGET_PSP
-        /* the Multiplayer menu (SELECT, see lvl_update_obj_and_load_file_selected): while it is open the hand is frozen in place (neither moves
+        /* the Options menu (SELECT, see lvl_update_obj_and_load_file_selected): while it is open the hand is frozen in place (neither moves
          * nor clicks) and is drawn first, so the menu's backdrop covers it like the rest of the screen */
         sPspCursorFrozen = psp_options_fs_is_open();
         print_menu_cursor();
@@ -2976,10 +2976,10 @@ s32 lvl_init_menu_values_and_cursor_pos(UNUSED s32 arg, UNUSED s32 unused) {
 s32 lvl_update_obj_and_load_file_selected(UNUSED s32 arg, UNUSED s32 unused) {
     area_update_objects();
 #ifdef TARGET_PSP
-    /* the Multiplayer menu: SELECT opens it, only on the main screen with nothing selected */
+    /* the Options menu: SELECT opens it, only on the main screen with nothing selected */
     psp_options_fs_update(sCurrentMenuLevel == MENU_LAYER_MAIN && sSelectedButtonID == MENU_BUTTON_NONE && sSelectedFileNum == 0);
     {
-        /* a room was joined from the Multiplayer menu: the game starts with the host's save file (already in this file) */
+        /* a room was joined from the Options menu (Multiplayer -> Join a Game): the game starts with the host's save file (already in this file) */
         const int joined = psp_options_fs_start();
         if (joined != 0) {
             return joined;

@@ -108,6 +108,9 @@ extern void patch_interpolated_hud(void);
 extern void patch_interpolated_paintings(void);
 extern void patch_interpolated_bubble_particles(void);
 extern void patch_interpolated_snow_particles(void);
+#if defined(TARGET_PSP)
+extern void psp_opt_patch_interpolated(void);
+#endif
 
 #if defined(TARGET_PSP)
 /* PSP_F2_REPLAY: patches that are NOT just "change object matrices" (vertices, title scale, HUD, dialog...).
@@ -121,10 +124,12 @@ extern int psp_bubble_patch_pending(void);
 extern int psp_snow_patch_pending(void);
 extern int psp_projection_patch_pending(void);
 extern int psp_viewport_patch_pending(void);
+extern int psp_opt_patch_pending(void);
 static int psp_f2_nonmatrix_pending(void) {
     return psp_projection_patch_pending() | psp_viewport_patch_pending() | psp_hud_patch_pending() |
            psp_dialog_patch_pending() | psp_transition_patch_pending() | psp_title_patch_pending() |
-           psp_painting_patch_pending() | psp_bubble_patch_pending() | psp_snow_patch_pending();
+           psp_painting_patch_pending() | psp_bubble_patch_pending() | psp_snow_patch_pending() |
+           psp_opt_patch_pending();
 }
 extern void gfx_psp_replay_prepare(int pending);
 extern int gfx_psp_replay_decided(void);
@@ -141,6 +146,9 @@ static inline void patch_interpolations(void) {
     patch_interpolated_bubble_particles();
     patch_interpolated_snow_particles();
     psp_np_hud_patch(); /* multiplayer name tag */
+#if defined(TARGET_PSP)
+    psp_opt_patch_interpolated(); /* the options menu's slide, cursor bar and scroll */
+#endif
 }
 #endif
 

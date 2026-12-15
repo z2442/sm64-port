@@ -31,7 +31,7 @@ void psp_options_poll(void);
 /* Called at the start of render_pause_courses_and_castle(). Returns 1 while the menu is open (the normal pause must be skipped). */
 int psp_options_pause_frame(int can_open);
 int psp_options_pause_is_open(void); /* 1 = the Options menu is open on the pause screen */
-/* the file select's Multiplayer menu (SELECT): Host / Join with the list of rooms / Character (see psp_options.c) */
+/* the Options menu on the file select (SELECT): the same pages as the pause, plus Multiplayer (Host / Join with the list of rooms / Character) (see psp_options.c) */
 void psp_options_fs_update(int can_open);    /* once per game tick of the file select: the buttons */
 void psp_options_fs_draw(void);              /* once per drawn frame: the menu, or the SELECT hint */
 int psp_options_fs_is_open(void);            /* 1 = the menu is open (the file select takes no input) */

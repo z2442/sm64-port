@@ -13,7 +13,7 @@ und auf der PSP-Portierung von [z2442](https://github.com/z2442/sm64-port).
 
 - Wahl zwischen **30 oder 60 FPS**, mit Optionen für das Frame-Pacing.
 - Der Ton wird von der **Media Engine** der PSP (der zweiten CPU) erzeugt, wodurch die Haupt-CPU für das Spiel frei bleibt.
-- Ein **Optionsmenü im Spiel** (aus dem Pausenbildschirm zu öffnen) mit einer Liste von Kategorien (Grafik, Anzeige, Audio, Steuerung, Gameplay, Texturpakete) und einer kurzen Erklärung zu jeder Option.
+- Ein **Optionsmenü im Spiel** (aus dem Pausenbildschirm oder mit **SELECT** im Dateiauswahlbildschirm zu öffnen) mit einer Liste von Kategorien (Grafik, Anzeige, Audio, Steuerung, Gameplay, Texturpakete) und einer kurzen Erklärung zu jeder Option.
 - Alle Einstellungen stehen in **einer lesbaren Textdatei**, `sm64config.txt`, die Sie auch von Hand bearbeiten können.
 - Der Spielstand wird wie bei jedem normalen PSP-Spiel auf dem Memory Stick gespeichert.
 - **Vier Versionen aus demselben Code**: US, JP, EU (Englisch, Französisch und Deutsch, mit an den 16:9-Bildschirm der PSP angepasstem PAL-Layout) und Shindou. Siehe [Unterstützte Versionen](#unterstützte-versionen).
@@ -203,7 +203,7 @@ Der Installer zeigt seine Meldungen in der Sprache Ihrer PSP an (Englisch, Franz
 
 ### Optional: TV-Ausgang (experimentell)
 
-Das Spiel kann sein Bild über das Videokabel der PSP an einen Fernseher senden. Das funktioniert nur auf der **PSP-2000 / 3000** (auf PSP-1000 und PSP Street (E1000), die keinen TV-Ausgang haben, ist er abgeschaltet, ebenso auf der **PSP Go**: Die Go hat zwar einen eigenen TV-Ausgang, er konnte dort aber nicht getestet werden, deshalb bleibt er vorerst aus) und nutzt ein kleines Hilfsmodul, das bereits **in `SM64.PRX` enthalten** ist (es muss nichts weiter kopiert werden). Öffnen Sie **Options → Display → TV Settings** (die Seite öffnet sich nur bei angeschlossenem Videokabel) und stellen Sie **TV Output** auf **240p**, **480i** oder **480p** (**480p** erfordert ein *Component*-Kabel; **240p** und **480i** funktionieren auch mit einem Composite/AV-Kabel). Die Funktion ist **experimentell**: Sie wurde auf einer echten PSP-3000 mit Komponentenkabel und mit Composite/AV-Kabel getestet; **480p wurde nicht getestet** (der verwendete Fernseher unterstützt es nicht). Bleibt der Bildschirm schwarz, starten Sie das Spiel einfach neu: Hielt TV keine 5 Sekunden, stellt es TV Output beim nächsten Start selbst auf *Off*. Alle Details (Bildausschnitt, Overscan, vertikale Verschiebung, Grenzen, Ton mit Kabel, HOME-Taste) stehen in der [englischen README](README.md#optional-tv-output-experimental).
+Das Spiel kann sein Bild über das Videokabel der PSP an einen Fernseher senden. Das funktioniert nur auf der **PSP-2000 / 3000** (auf PSP-1000 und PSP Street (E1000), die keinen TV-Ausgang haben, ist er abgeschaltet, ebenso auf der **PSP Go**: Die Go hat zwar einen eigenen TV-Ausgang, er konnte dort aber nicht getestet werden, deshalb bleibt er vorerst aus) und nutzt ein kleines Hilfsmodul, das bereits **in `SM64.PRX` enthalten** ist (es muss nichts weiter kopiert werden). Öffnen Sie **Options → System Settings → TV Output** (aus der Pause oder mit **SELECT** aus der Dateiauswahl; ohne erkanntes Kabel ist die ganze Seite grau und nichts lässt sich ändern, Ihre TV-Werte bleiben gespeichert) und stellen Sie **TV Output** auf **240p**, **480i** oder **480p** (**480p** erfordert ein *Component*-Kabel; **240p** und **480i** funktionieren auch mit einem Composite/AV-Kabel). Die Funktion ist **experimentell**: Sie wurde auf einer echten PSP-3000 mit Komponentenkabel und mit Composite/AV-Kabel getestet; **480p wurde nicht getestet** (der verwendete Fernseher unterstützt es nicht). Bleibt der Bildschirm schwarz, starten Sie das Spiel einfach neu: Hielt TV keine 5 Sekunden, stellt es TV Output beim nächsten Start selbst auf *Off*. Alle Details (Bildausschnitt, Overscan, vertikale Verschiebung, Grenzen, Ton mit Kabel, HOME-Taste) stehen in der [englischen README](README.md#optional-tv-output-experimental).
 
 ### In PPSSPP (PC / Android)
 
@@ -233,32 +233,34 @@ Alles lässt sich im Optionsmenü ändern.
 1. Drücken Sie **Start**, um das Spiel zu pausieren.
 2. Drücken Sie **R** (der Pausenbildschirm zeigt unten rechts „**R: Options**“).
 
+Im Dateiauswahlbildschirm öffnet **SELECT** dasselbe Menü.
+
 | Tasten | Aktion |
 |---|---|
 | Steuerkreuz / Stick **hoch–runter** | Zwischen Optionen wechseln |
 | Steuerkreuz **links–rechts** oder **A** | Wert ändern / Seite öffnen |
 | **B** | Zurück |
 | **L** / **R** | Vorherige / nächste Seite desselben Bereichs |
-| **Start** (oder **R** in der ersten Liste) | Menü schließen (und alles speichern) |
+| **Start** (oder **R** in der ersten Liste in der Pause, **SELECT** in der Dateiauswahl) | Menü schließen (und alles speichern) |
 
 A, B, R und Start sind die Tasten des Spiels: Das Menü folgt Ihrer Tastenbelegung (standardmäßig ist A **✕** und B **□**).
 
 **Seiten**
 
-Der erste Bildschirm ist eine kurze Liste: **System Settings**, **Game Settings**, **Controls** (und **Multiplayer** in einem Raum) und **Exit to Title**. Mit **A** öffnen Sie einen Eintrag; darin blättern **L** / **R** durch seine Seiten (sie halten an der ersten und der letzten) und **B** führt zurück zur Liste. Ein Kasten unten erklärt die gewählte Option. Jede Seite endet mit einem eigenen *Reset to Defaults*.
+Der erste Bildschirm ist eine kurze Liste: **System Settings**, **Game Settings**, **Controls**, **Multiplayer** (in der Dateiauswahl immer, grau bei ausgeschaltetem WLAN; in der Pause nur in einem Raum) und, in der Pause, **Exit to Title**. Mit **A** öffnen Sie einen Eintrag; darin blättern **L** / **R** durch seine Seiten (sie halten an der ersten und der letzten) und **B** führt zurück zur Liste. Ein Kasten unten erklärt die gewählte Option. Jede Seite endet mit einem eigenen *Reset to Defaults*.
 
 - **System Settings** — zwei Seiten:
   - **Audio** — Music Volume und Effects Volume, von 0 bis 100 (100 ist die Originallautstärke des Spiels), Sound Mode (Stereo, Mono oder Headset) und Show Sound CPU. Sound Mode ist dieselbe Einstellung wie im Dateiauswahlbildschirm (sie steht im Spielstand; eine Änderung an einer Stelle gilt für beide).
-  - **TV Output** — Videokabel nötig (PSP-2000 / 3000). Ohne Kabel öffnet sich die Seite trotzdem, ausgegraut, und zeigt *No cable*.
+  - **TV Output** — Videokabel nötig (PSP-2000 / 3000). Ohne Kabel öffnet sich die Seite trotzdem, ganz ausgegraut (nichts ändert sich, kein Hilfsrahmen), und zeigt *No cable*. Steckt das Kabel wieder, geht das Bild von selbst zurück auf den Fernseher; **A** auf TV Output verbindet von Hand neu.
 - **Game Settings** — vier Seiten:
   - **Graphics** — FPS Limit (30 / 60), Frame Pacing (*Keep FPS* / *Keep Speed*), Object Distance und Far Distance (100 %–300 %), Object Culling (*Original* / *Vertical*).
-  - **Gameplay** — optionale Änderungen an den Originalregeln, standardmäßig alle *Off*: Stay in Level After Star, Pause Anywhere, Skip Intro Cutscene, Exit Course Anytime, Keep Cap, No Fall Damage, Infinite Lives. In einem Mehrspieler-Raum gelten die Raumregeln (die Zeilen sind grau).
+  - **Gameplay** — optionale Änderungen an den Originalregeln, standardmäßig alle *Off*: Stay in Level After Star, Pause Anywhere, Skip Intro Cutscene, Exit Course Anytime, Keep Cap, No Fall Damage, Infinite Lives. Sie ändern die Spielregeln und werden daher **vor dem Spielen in der Dateiauswahl (SELECT)** eingestellt; in der Pause ist die Seite grau und sagt das. In einem Mehrspieler-Raum gelten die Raumregeln (die Zeilen sind grau).
   - **HUD** — 4:3 HUD, Always Show Health (die Energieanzeige bleibt auch voll sichtbar), Hide HUD (keine Leben, Münzen, Sterne oder Energie beim Spielen; der Pausebildschirm zeigt sie weiter), FPS Counter.
   - **Packs** — *Original textures* oder eines der Pakete im Ordner `texpacks` neben `EBOOT.PBP` (Texturpakete der PC-Ports, ihre PNGs wie heruntergeladen). Beim aktiven Paket steht *(In use)*.
 - **Controls** — Taste auswählen und **A** drücken; der Bildschirm zeigt „Press a button“ – drücken Sie die gewünschte PSP-Taste (es wartet etwa 5 Sekunden).
   War diese Taste schon einer anderen Aktion zugeordnet, werden beide getauscht. Außerdem: Stick Deadzone.
-- **Multiplayer** — nur in einem Raum: Ihr Charakter, die Raumregeln (der Host legt sie fest, die anderen können sie lesen) und Leave Room.
-- **Exit to Title** (letzte Zeile der Liste) — kehrt zu Marios Kopf zurück, dem Startbildschirm des Spiels. Zum Bestätigen **A** einmal und dann noch einmal drücken. In einem Mehrspieler-Raum ist der Eintrag grau (zuerst den Raum verlassen).
+- **Multiplayer** — in der Dateiauswahl: Spiel hosten, Spiel beitreten und Ihr Charakter (siehe unten). In einem Raum (Pause): Ihr Charakter, die Raumregeln (für beide Spieler nur lesbar) und Leave Room.
+- **Exit to Title** (letzte Zeile der Liste, nur in der Pause) — kehrt zu Marios Kopf zurück, dem Startbildschirm des Spiels. Zum Bestätigen **A** einmal und dann noch einmal drücken. In einem Mehrspieler-Raum ist der Eintrag grau (zuerst den Raum verlassen).
 
 (Das Menü ist auf Englisch.)
 
@@ -266,10 +268,10 @@ Der erste Bildschirm ist eine kurze Liste: **System Settings**, **Game Settings*
 
 Zwei PSPs können über die eigene Funkverbindung der PSP zusammen spielen (Ad hoc: ohne Router und ohne Internet), im Stil von sm64coopdx: Jeder Spieler bewegt sich frei und kann in einem anderen Level sein.
 
-1. Schalten Sie an beiden Konsolen den **WLAN-Schalter** ein (ist er aus, öffnet sich das Menü nicht). Die **PSP Street (E1000)** hat kein WLAN, daher gibt es dort kein Mehrspieler-Menü.
-2. Drücken Sie im Dateiauswahlbildschirm **SELECT**, um das Menü **Mehrspieler** zu öffnen. Dort wählen Sie Ihren **Charakter**: Mario, Luigi, blauer Toad, gelber Toad, Waluigi oder Wario (zwei Spieler können nicht denselben nehmen). Ihr Name ist der Spitzname der PSP.
-3. Ein Spieler wählt **Spiel hosten**, stellt die Raumregeln ein (Namensschilder, Interaktion zwischen Spielern, Rückstoß, beim Einsammeln eines Sterns, Blase beim Tod, Intro überspringen) und wählt dann den Spielstand.
-4. Der andere Spieler wählt **Spiel beitreten** und nimmt den Raum aus der Liste (sie zeigt den Spitznamen des Hosts und die Spieler).
+1. Schalten Sie an beiden Konsolen den **WLAN-Schalter** ein (ist er aus, ist die Mehrspieler-Zeile des Menüs grau). Die **PSP Street (E1000)** hat kein WLAN, daher gibt es dort kein Mehrspieler-Menü.
+2. Drücken Sie im Dateiauswahlbildschirm **SELECT**, um das Optionsmenü zu öffnen, und wählen Sie **Mehrspieler**. Dort wählen Sie Ihren **Charakter**: Mario, Luigi, blauer Toad, gelber Toad, Waluigi oder Wario (zwei Spieler können nicht denselben nehmen). Ihr Name ist der Spitzname der PSP.
+3. Ein Spieler wählt **Spiel hosten**: Die Seite enthält **Raum öffnen** und die Raumregeln (Namensschilder, Interaktion zwischen Spielern, Rückstoß, beim Einsammeln eines Sterns, Blase beim Tod, Intro überspringen, überall pausieren). Nach **Raum öffnen** schließt sich das Menü und der Host wählt den Spielstand. Wie in sm64coopdx legt der Host die Regeln fest, bevor der Raum existiert, und der andere Spieler sieht sie nur; im Raum ändern sie sich nicht, damit beide PSPs synchron bleiben.
+4. Der andere Spieler wählt **Spiel beitreten** und nimmt den Raum aus der Liste (sie zeigt den Spitznamen des Hosts und die Spieler; **△** oder *Neu suchen* sucht noch einmal).
 
 - Bis zu **2 Spieler**. Der Mehrspieler läuft immer mit 30 FPS.
 - Der Raum nutzt den **Spielstand des Hosts**: Der Fortschritt wird dort gespeichert. Der Client spielt mit einer Kopie im Speicher; seine eigenen Spielstände ändern sich nicht.

@@ -121,15 +121,19 @@ enum {
     ROW_DISPLAY = ROW_PACK0 + 17, /* entry to the Display page (PACK_ROWS, below) */
     ROW_DISPRESET, /* Display "Reset to Defaults" */
     ROW_SECSYS,    /* main list: System Settings (Audio, TV Output) */
-    ROW_SECGAME    /* main list: Game Settings (Graphics, Gameplay, HUD, Texture Packs) */
+    ROW_SECGAME,   /* main list: Game Settings (Graphics, Gameplay, HUD, Texture Packs) */
+    ROW_HOSTOPEN,  /* Host a Game page (file select): "Open Room": back to the files, the room opens with the file picked */
+    ROW_ROOM0,     /* ROW_ROOM0 .. ROW_ROOM0 + PSP_NP_MAX_ROOMS - 1: the rooms around (Join a Game page, file select) */
+    ROW_ROOMSEARCH = ROW_ROOM0 + PSP_NP_MAX_ROOMS /* Join a Game page: look for rooms again */
 };
+typedef char psp_opt_rows_fit_u8[(ROW_ROOMSEARCH < 256) ? 1 : -1]; /* (the page lists hold rows as u8) */
 #define PAGE_VIS 6 /* rows in view on a page (the main list shows all of its rows) */
 #define PACK_ROWS 17 /* "Off" + the 16 packs psp_texpack.c lists at most (PSP_TEXPACK_MAX_PACKS) */
 #define IS_PACK_ROW(row) ((row) >= ROW_PACK0 && (row) < ROW_PACK0 + PACK_ROWS)
 #define OPT_IS_GP(row) ((row) >= OPT_GP_STAR && (row) <= OPT_GP_NOHUD)
 #define OPT_IS_HUDOPT(row) ((row) >= OPT_GP_HUD43 && (row) <= OPT_GP_NOHUD) /* (local: a room's rules do not touch them) */
 
-enum { PG_MAIN, PG_VIDEO, PG_AUDIO, PG_CTRL, PG_TV, PG_NET, PG_RULES, PG_GAMEPLAY, PG_PACKS, PG_DISPLAY, PG_COUNT };
+enum { PG_MAIN, PG_VIDEO, PG_AUDIO, PG_CTRL, PG_TV, PG_NET, PG_RULES, PG_GAMEPLAY, PG_PACKS, PG_DISPLAY, PG_HOST, PG_ROOMS, PG_COUNT };
 
 /* The main list holds a few sections, as SM64 Plus's settings menu (System Settings / Game Config / Input Mapping): each section is one page or a
  * few pages that L / R go through (see sSec*, below). */
@@ -140,12 +144,33 @@ static const u8 sPgMain[] = { ROW_SECSYS, ROW_SECGAME, ROW_CONTROLS
     , ROW_EXITTITLE
 };
 static const u8 sPgMainSolo[] = { ROW_SECSYS, ROW_SECGAME, ROW_CONTROLS, ROW_EXITTITLE }; /* (outside a room) */
+/* The same menu opened with SELECT on the file select (sFsMode): there the Gameplay page can be changed (in the pause it is shown grey: the rules of a
+ * game are picked before it starts) and rooms are hosted and joined. Hosting picks the room's rules before the room opens and joining shows them
+ * read only, as sm64coopdx does (its Host menu has the server settings; a client only sees them). */
+static const u8 sPgMainFs[] = { ROW_SECSYS, ROW_SECGAME, ROW_CONTROLS
+#if PSP_NETPLAY
+    , ROW_NETPAGE
+#endif
+};
+static const u8 sPgNetFs[] = { ROW_NETHOST, ROW_NETJOIN, OPT_NETCHAR };
+static int sFsMode;        /* the menu is open on the file select (SELECT), not on the pause */
+static int sFsHostPending; /* Host a Game -> Open Room: the room opens when a file is picked */
+static int sFsJoining;     /* a room of the list is being joined (the menu closes and the game starts when the host's save file is in) */
+static int sFsStart;       /* a room was joined: the file the game starts with (psp_options_fs_start) */
+static int sFsWaitRelease; /* the menu just closed: the file select takes no buttons until they are released */
+static int sFsHsDirty;     /* a room rule changed: sm64config.txt is written when the Host page is left */
+static int sFsWlan = 1, sFsWlanPoll; /* the WLAN switch is on (read every ~0.5 s while the file select runs) */
+static PspNpRoom sFsRooms[PSP_NP_MAX_ROOMS];
+static int sFsRoomCount, sFsBusy;
+static u8 sPgRooms[PSP_NP_MAX_ROOMS + 1]; /* the rooms found and "Search Again": filled by psp_opt_page_rows */
 static int sExitConfirm; /* Exit to Title was pressed once: a second X within a few seconds really exits */
-/* (rooms are hosted and joined from the file select's Multiplayer menu, SELECT: here only the character and leaving the room are left) */
+/* (rooms are hosted and joined from the file select's Options menu (SELECT -> Multiplayer): here only the character and leaving the room are left) */
 static const u8 sPgNet[] = { OPT_NETCHAR, ROW_NETRULES, ROW_NETLEAVE };
 /* The room's rules, as sm64coopdx shows a client its server settings in the pause (greyed out there): here for both players and read only, since a
  * room keeps the rules its host chose on the file select (Host a Game) */
 static const u8 sPgRules[] = { ROW_RULE0, ROW_RULE0 + 1, ROW_RULE0 + 2, ROW_RULE0 + 3, ROW_RULE0 + 4, ROW_RULE0 + 5 };
+/* Host a Game (file select): "Open Room" first, so X twice hosts with the last rules, then every rule, which only this page changes */
+static const u8 sPgHost[] = { ROW_HOSTOPEN, ROW_RULE0, ROW_RULE0 + 1, ROW_RULE0 + 2, ROW_RULE0 + 3, ROW_RULE0 + 4, ROW_RULE0 + 5, ROW_RULE0 + 6 };
 static const u8 sPgGameplay[] = { OPT_GP_STAR, OPT_GP_PAUSE, OPT_GP_INTRO, OPT_GP_EXIT, OPT_GP_CAP, OPT_GP_NOFALL, OPT_GP_LIVES, ROW_GPRESET }; /* (4:3 HUD: Display) */
 static const u8 sPgAudio[] = { ROW_MUSIC, ROW_SFX, ROW_SOUNDMODE, OPT_SOUNDCPU, ROW_AUDRESET }; /* (Show Sound CPU was in Graphics) */
 static const u8 sPgVideo[] = { OPT_FPSCAP, OPT_PACING, OPT_OBJDIST, OPT_FARDIST, OPT_CULLOBJ, OPT_RESET }; /* (Texture Pack: its own page) */
@@ -420,7 +445,7 @@ static int psp_opt_repeat(int cur, int *prev, int *timer) {
     return 0;
 }
 
-/* Moves a list cursor (every menu of the port: the options pages and the file select's Multiplayer menu). Greyed-out rows are not skipped: the cursor
+/* Moves a list cursor (every menu of the port: the options pages and the file select's Options menu). Greyed-out rows are not skipped: the cursor
  * can stand on them (changing them buzzes). It stops at the first and last rows. Returns the new row, -1 = no move. */
 static int psp_opt_nav_vis(int sel, int dy, int n, int *scroll, int vis) {
     int ns;
@@ -439,11 +464,6 @@ static int psp_opt_nav_vis(int sel, int dy, int n, int *scroll, int vis) {
         }
     }
     return ns;
-}
-/* (the file select's Multiplayer menu: 4 rows in view) */
-static int psp_opt_nav(int sel, int dy, int n, int fresh, int *scroll) {
-    (void) fresh;
-    return psp_opt_nav_vis(sel, dy, n, scroll, 4);
 }
 
 /* "Cross", "Circle/L Trig"... (an N64 button can have several physical buttons, e.g. Z by default) */
@@ -509,6 +529,8 @@ static const char *const sTrTitle[PG_COUNT][LANG_COUNT] = {
     TR("GAMEPLAY", "GAMEPLAY", "GAMEPLAY", "ゲームプレイ"), /* (the US HUD font has no J, Q, V, X or Z: no "Extras", see bin/segment2.c) */
     TR("PACKS", "PACKS", "PAKETE", "パック"),
     TR("HUD", "HUD", "HUD", "HUD"),
+    TR("HOST", "HOTE", "HOST", "ホスト"), /* (color font letters only) */
+    TR("JOIN", "REJOINDRE", "BEITRETEN", "サンカ"),
 };
 static const char *const sTrLabel[OPT_COUNT][LANG_COUNT] = {
     TR("FPS Limit", "Limite de FPS", "FPS-Limit", "FPSセイゲン"),
@@ -554,7 +576,7 @@ static const char *const sTrDown[LANG_COUNT] = TR("Down", "Bas", "Runter", "シ�
 static const char *const sTrTvReset[LANG_COUNT] = TR("Reset TV Settings", "Réinit. réglages TV", "TV zurücksetzen", "TVセッテイをショキカ");
 static const char *const sTrTvSafe[LANG_COUNT] = TR("Safe mode", "Mode sûr", "Sicherer Modus", "アンゼン");
 static const char *const sTrTvNoSupport[LANG_COUNT] = TR("Not supported", "Non compatible", "Nicht unterstützt", "ヒタイオウ");
-static const char *const sTrTvHelp[LANG_COUNT] = TR("L: Reconnect TV", "L: Reconnecter la TV", "L: TV neu verbinden", "L: TVサイセツゾク");
+static const char *const sTrTvHelp[LANG_COUNT] = TR("A: Reconnect TV", "A: Reconnecter la TV", "A: TV neu verbinden", "A: TVサイセツゾク");
 static const char *const sTrCable[3][LANG_COUNT] = {
     TR("No cable", "Pas de cable", "Kein Kabel", "No cable"),
     TR("AV cable", "Câble AV", "AV-Kabel", "AV cable"),
@@ -625,7 +647,7 @@ static const char *const sTrWait[LANG_COUNT] = TR("Wait to cancel", "Patientez p
 static const char *const sTrOptions[LANG_COUNT] = TR("Options", "Options", "Optionen", "オプション");
 
 #if PSP_NETPLAY
-/* The host settings (sm64coopdx's "Host Settings"): the rules of the rooms this console hosts. They are chosen on the file select (Multiplayer menu ->
+/* The host settings (sm64coopdx's "Host Settings"): the rules of the rooms this console hosts. They are chosen on the file select (Options -> Multiplayer ->
  * Host a Game) before the room opens and travel to the client with the welcome (pc/psp_netplay.c), so both consoles play by the host's; they are not in
  * the pause menu: a room keeps its rules from start to end. Stored in sm64config.txt, [Multiplayer]. */
 static int sHs[PSP_NP_SET_COUNT] = { 1, 2, 1, 0, 1, 0, 0 }; /* (PSP_NP_SET_DEFAULTS) */
@@ -683,10 +705,74 @@ static const char *const sTrExit[2][LANG_COUNT] = {
     TR("Exit to Title", "Retour au titre", "Zum Titelbild", "タイトルニ モドル"),
     TR("Press " GA " again to exit", "Appuie encore sur " GA, "Nochmal " GA " zum Beenden", "モウイチド " GA "デ モドル"),
 };
+/* The file select's texts: its SELECT hint and line, and the Multiplayer pages' rooms */
+static const char *const sTrFs[16][LANG_COUNT] = {
+    TR("SELECT: Options", "SELECT : Options", "SELECT: Optionen", "セレクト: オプション"),
+    TR("Host: pick a file to open the room", "Hôte : choisis un fichier", "Host: Datei wählen", "ホスト: ファイルを エラブ"),
+    TR("Cancel Hosting", "Annuler", "Hosten abbrechen", "ホストを ヤメル"),
+    TR("Reading...", "Lecture...", "Wird gelesen...", "ヨミコミチュウ"),
+    TR("Full", "Complet", "Voll", "マンイン"),
+    TR("Other version", "Autre version", "Andere Version", "チガウ バージョン"),
+    TR("No answer", "Pas de réponse", "Keine Antwort", "ヘンジナシ"),
+    TR("No rooms found", "Aucune partie", "Keine Spiele", "ヘヤガ ミツカリマセン"),
+    TR("Search Again", "Chercher encore", "Neu suchen", "サガシナオス"),
+    TR("Room", "Partie", "Raum", "ヘヤ"),
+    TR("Looking for rooms...", "Recherche...", "Suche...", "サガシテイマス"),
+    TR("In a room", "Dans une partie", "Im Raum", "ヘヤニ イマス"),
+    TR("%d/%d", "%d/%d", "%d/%d", "%d/%d"), /* players (the US / European fonts got their slash in bin/segment2.c) */
+    TR("Open Room", "Ouvrir la partie", "Raum öffnen", "ヘヤを ツクル"),
+    TR("Change these on the file select (SELECT)", "Se change à l'écran des fichiers (SELECT)", "Im Dateimenü ändern (SELECT)",
+       "ファイルセンタクデ ヘンコウ (セレクト)"),
+    TR("Turn the WLAN switch on", "Active l'interrupteur WLAN", "WLAN-Schalter einschalten", "WLANスイッチヲ オンニ"),
+};
+static const char *const sFsRegion[4][2] = { { "U", "US" }, { "J", "JP" }, { "E", "EU" }, { "S", "SH" } };
+
+static int psp_fs_in_room(void) {
+    const int st = psp_netplay_state();
+    return st == PSP_NP_HOSTING || st == PSP_NP_JOINING || st == PSP_NP_CONNECTED;
+}
+
+/* a room of the list: its host's nickname, then its character, players and version (or why it cannot be joined) */
+static void psp_fs_room_lines(const PspNpRoom *r, char *l1, int n1, char *l2, int n2) {
+    const char *reg = "?";
+    int k;
+    for (k = 0; k < 4; k++) {
+        if (r->region == sFsRegion[k][0][0]) {
+            reg = sFsRegion[k][1];
+        }
+    }
+    snprintf(l1, (size_t) n1, "%s", r->name[0] ? r->name : LT(sTrFs[9]));
+    switch (r->status) {
+        case PSP_NP_ROOM_READING: snprintf(l2, (size_t) n2, "%s", LT(sTrFs[3])); break;
+        case PSP_NP_ROOM_SILENT: snprintf(l2, (size_t) n2, "%s", LT(sTrFs[6])); break;
+        case PSP_NP_ROOM_OTHER: snprintf(l2, (size_t) n2, "%s", LT(sTrFs[5])); break;
+        default: {
+            char pl[24];
+            snprintf(pl, sizeof(pl), LT(sTrFs[12]), r->players, r->maxPlayers);
+            snprintf(l2, (size_t) n2, "%s - %s - %s%s%s", (r->character < PSP_CHAR_COUNT) ? sCharTxt[r->character] : "?", pl, reg,
+                     (r->status == PSP_NP_ROOM_FULL) ? " - " : "", (r->status == PSP_NP_ROOM_FULL) ? LT(sTrFs[4]) : "");
+            break;
+        }
+    }
+}
+#define IS_ROOM_ROW(row) ((row) >= ROW_ROOM0 && (row) < ROW_ROOM0 + PSP_NP_MAX_ROOMS)
+#define IS_RULE_ROW(row) ((row) >= ROW_RULE0 && (row) < ROW_RULE0 + PSP_NP_SET_COUNT)
+
 static const char *psp_opt_label(int row) {
     if (row == ROW_EXITTITLE) return LT(sTrExit[sExitConfirm > 0 ? 1 : 0]);
     if (row == ROW_NETPAGE) return LT(sTrNet[0]);
-    if (row == ROW_NETHOST) return LT(sTrNet[1]);
+    if (row == ROW_NETHOST) {
+        /* (file select: the same row leaves a room or cancels a room about to open) */
+        if (sFsMode && psp_fs_in_room()) return LT(sTrNet[3]);
+        return (sFsMode && sFsHostPending) ? LT(sTrFs[2]) : LT(sTrNet[1]);
+    }
+    if (row == ROW_HOSTOPEN) return LT(sTrFs[13]);
+    if (row == ROW_ROOMSEARCH) return LT(sTrFs[8]);
+    if (IS_ROOM_ROW(row)) {
+        static char nm[40], st[64];
+        psp_fs_room_lines(&sFsRooms[row - ROW_ROOM0], nm, (int) sizeof(nm), st, (int) sizeof(st));
+        return nm;
+    }
     if (row == ROW_NETJOIN) return LT(sTrNet[2]);
     if (row == ROW_NETLEAVE) return LT(sTrNet[3]);
 #if PSP_NETPLAY
@@ -729,10 +815,11 @@ static int psp_opt_is_action(int row) {
     return row == OPT_RESET || row == ROW_VIDEO || row == ROW_AUDIO || row == ROW_CONTROLS || row == ROW_TVPAGE || row == ROW_TVRESET || row == ROW_CTRLRESET || row == ROW_AUDRESET
         || row == ROW_NETPAGE || row == ROW_NETHOST || row == ROW_NETJOIN || row == ROW_NETLEAVE || row == ROW_NETRULES || row == ROW_EXITTITLE
         || row == ROW_GAMEPLAY || row == ROW_GPRESET || row == ROW_PACKS || IS_PACK_ROW(row) || row == ROW_DISPLAY || row == ROW_DISPRESET
-        || row == ROW_SECSYS || row == ROW_SECGAME;
+        || row == ROW_SECSYS || row == ROW_SECGAME || row == ROW_HOSTOPEN || row == ROW_ROOMSEARCH;
 }
 
 /* can the "TV Output" row be used? (module loaded + slim PSP; the cable is not required). Queried now and then, not every frame. */
+static int sNcPoll = 0;  /* countdown to the next cable query (0 on opening: queried on the first frame) */
 static int sNoCable = 0; /* cable not detected (queried every ~0.25 s while drawing the menu): the TV row is shown grey and does not go up */
 static int psp_opt_tv_ready(void) {
     static int sPoll = 0, sReady = 0;
@@ -749,21 +836,28 @@ static int psp_opt_tv_access_now(void) {
     return psp_dve_tv_ready() && psp_dve_cable_state() != 0;
 }
 
+/* Without a video cable (or without TV support) the whole TV page is grey and nothing on it changes, TV Output included: the saved values are kept and the
+ * TV turns on by itself with them when the cable is plugged in (gfx_scegu.c, cable watcher). An unknown cable state (no cable module) does not lock it. */
+static int psp_opt_tv_locked(void) {
+    return !psp_opt_tv_ready() || sNoCable;
+}
+
 /* With TV Output at Off nothing else on the TV page works (format, width, height and reset): there is no TV image to adjust. They are shown grey and do not change. */
 static int psp_opt_tv_row_off(int row) {
-    return (row == OPT_TVASPECT || row == OPT_TVAREA || row == OPT_TVAREAY || row == OPT_TVSHIFT || row == ROW_TVRESET) && sVal[OPT_TVOUT] == 0;
+    return (row == OPT_TVASPECT || row == OPT_TVAREA || row == OPT_TVAREAY || row == OPT_TVSHIFT || row == ROW_TVRESET)
+           && (sVal[OPT_TVOUT] == 0 || psp_opt_tv_locked());
 }
 static int sTvAcc; /* copy updated every ~0.25 s while drawing the menu */
 
 static const char *psp_opt_value_text(int row) {
-    static char buf[40];
+    static char buf[64];
     switch (row) {
         case OPT_FPSCAP: return psp_netplay_state() == PSP_NP_CONNECTED ? sFpsTxt[psp_opt_fps_cap() >= 60] : sFpsTxt[sVal[row]];
         case OPT_NETCHAR: return sCharTxt[sVal[row]];
 #if PSP_NETPLAY
         case ROW_RULE0: case ROW_RULE0 + 1: case ROW_RULE0 + 2: case ROW_RULE0 + 3: case ROW_RULE0 + 4: case ROW_RULE0 + 5: case ROW_RULE0 + 6: {
             const int k = row - ROW_RULE0;
-            const int v = psp_np_room_setting(k);
+            const int v = (sPage == PG_HOST) ? sHs[k] : psp_np_room_setting(k); /* (Host a Game: the rules being picked; elsewhere the room's) */
             return LT(sTrHsVal[k][(v >= 0 && v < sHsCount[k]) ? v : 0]);
         }
 #endif
@@ -829,6 +923,11 @@ static const char *psp_opt_value_text(int row) {
             return buf;
         case ROW_SOUNDMODE: return LT(sTrSndMode[sSndMode]);
         default:
+            if (IS_ROOM_ROW(row)) {
+                char nm[40];
+                psp_fs_room_lines(&sFsRooms[row - ROW_ROOM0], nm, (int) sizeof(nm), buf, (int) sizeof(buf));
+                return buf;
+            }
             if (row >= ROW_BIND0 && row < ROW_BIND0 + NUM_BINDS) {
                 if (sCapture == row - ROW_BIND0) {
                     return LT(sTrPress);
@@ -866,12 +965,20 @@ static int psp_opt_net_grey(int row) {
 static int psp_opt_row_grey(int row) {
     if (row == ROW_EXITTITLE) return psp_netplay_in_room(); /* (in a room, Leave Room first: the Multiplayer page) */
 #if PSP_NETPLAY
-    if (row >= ROW_RULE0 && row < ROW_RULE0 + PSP_NP_SET_COUNT) return 1; /* the room's rules: shown, not changed (sm64coopdx greys them out too) */
+    /* the room's rules: shown, not changed (a sm64coopdx client sees them greyed out too); only Host a Game changes them, before the room opens */
+    if (IS_RULE_ROW(row)) return sPage != PG_HOST;
 #endif
+    if (row == ROW_NETPAGE) return sFsMode && !sFsWlan; /* (file select: the WLAN switch is off, or there is no WLAN) */
+    if (IS_ROOM_ROW(row)) return row - ROW_ROOM0 >= sFsRoomCount || sFsRooms[row - ROW_ROOM0].status != PSP_NP_ROOM_OPEN;
+    if (sFsMode && row == ROW_NETHOST) return 0;
+    if (sFsMode && row == ROW_NETJOIN) return psp_fs_in_room();
     if (row == ROW_NETHOST || row == ROW_NETJOIN || row == ROW_NETLEAVE) return psp_opt_net_grey(row);
     if (row == OPT_FPSCAP && psp_netplay_state() == PSP_NP_CONNECTED) return 1; /* held at 30 while online */
-    if (OPT_IS_GP(row) && !OPT_IS_HUDOPT(row) && psp_opt_room_rules()) return 1; /* in a room its rules decide (the choice is kept for later) */
-    return (row == OPT_TVOUT && (!psp_opt_tv_ready() || (sVal[OPT_TVOUT] == 0 && sNoCable))) || (row == ROW_TVPAGE && !sTvAcc) || psp_opt_tv_row_off(row);
+    /* Gameplay: changed only on the file select, before a game starts (in the pause it is shown as it is); in a room its rules decide (the choice is
+     * kept for later) */
+    if (OPT_IS_GP(row) && !OPT_IS_HUDOPT(row) && (psp_opt_room_rules() || !sFsMode)) return 1;
+    if (row == ROW_GPRESET) return psp_opt_room_rules() || !sFsMode;
+    return (row == OPT_TVOUT && psp_opt_tv_locked()) || (row == ROW_TVPAGE && !sTvAcc) || psp_opt_tv_row_off(row);
 }
 
 /* The other player's character can't be picked (no two players are the same character): the Character row skips it */
@@ -893,22 +1000,28 @@ static int psp_opt_char_next(int cur, int dir) {
 }
 
 static int psp_opt_can_dec(int row) {
+#if PSP_NETPLAY
+    if (IS_RULE_ROW(row)) return sPage == PG_HOST && sHs[row - ROW_RULE0] > 0;
+#endif
     if ((OPT_IS_GP(row) && psp_opt_row_grey(row)) || psp_opt_tv_row_off(row) || (row == OPT_FPSCAP && psp_netplay_state() == PSP_NP_CONNECTED)) return 0;
     if (row == ROW_DEAD) return configDeadzone > 0;
     if (row == ROW_MUSIC) return sMusic > 0;
     if (row == ROW_SFX) return sSfx > 0;
     if (row == ROW_SOUNDMODE) return sSndMode > 0;
-    if (row == OPT_TVOUT) return psp_opt_tv_ready() && sVal[row] > 0;
+    if (row == OPT_TVOUT) return !psp_opt_tv_locked() && sVal[row] > 0;
     if (row == OPT_NETCHAR) return psp_opt_char_next(sVal[row], -1) >= 0;
     return row < OPT_RESET && sVal[row] > 0;
 }
 static int psp_opt_can_inc(int row) {
+#if PSP_NETPLAY
+    if (IS_RULE_ROW(row)) return sPage == PG_HOST && sHs[row - ROW_RULE0] < sHsCount[row - ROW_RULE0] - 1;
+#endif
     if ((OPT_IS_GP(row) && psp_opt_row_grey(row)) || psp_opt_tv_row_off(row) || (row == OPT_FPSCAP && psp_netplay_state() == PSP_NP_CONNECTED)) return 0;
     if (row == ROW_DEAD) return configDeadzone < DEAD_MAX;
     if (row == ROW_MUSIC) return sMusic < 100;
     if (row == ROW_SFX) return sSfx < 100;
     if (row == ROW_SOUNDMODE) return sSndMode < 2;
-    if (row == OPT_TVOUT) return psp_opt_tv_ready() && psp_dve_cable_state() != 0 && sVal[row] < ((psp_dve_cable() == PSP_CABLE_COMPONENT) ? 3 : 2);
+    if (row == OPT_TVOUT) return !psp_opt_tv_locked() && psp_dve_cable_state() != 0 && sVal[row] < ((psp_dve_cable() == PSP_CABLE_COMPONENT) ? 3 : 2);
     if (row == OPT_NETCHAR) return psp_opt_char_next(sVal[row], 1) >= 0;
     return row < OPT_RESET && sVal[row] < sCount[row] - 1;
 }
@@ -917,6 +1030,25 @@ static int psp_opt_can_inc(int row) {
  * wrap = 1 only for the A button on two-value rows (Yes/No), where "next" means toggle. */
 static void psp_opt_change(int row, int dir, int wrap) {
     int nv;
+#if PSP_NETPLAY
+    if (IS_RULE_ROW(row)) {
+        const int k = row - ROW_RULE0;
+        if (sPage != PG_HOST) {
+            return;
+        }
+        nv = sHs[k] + dir;
+        if (nv < 0 || nv >= sHsCount[k]) {
+            if (!wrap) {
+                return;
+            }
+            nv = (nv + sHsCount[k]) % sHsCount[k]; /* (X goes round; the arrows stop at the ends) */
+        }
+        sHs[k] = nv;
+        sFsHsDirty = 1;
+        play_sound(SOUND_MENU_CHANGE_SELECT, gDefaultSoundArgs);
+        return;
+    }
+#endif
     if (psp_opt_tv_row_off(row) || (row == OPT_FPSCAP && psp_netplay_state() == PSP_NP_CONNECTED)) {
         return; /* (held at 30 fps while online) */
     }
@@ -953,8 +1085,8 @@ static void psp_opt_change(int row, int dir, int wrap) {
     if (row == OPT_TVOUT) {
         /* without module / PSP-1000 / safe mode the row is greyed out: the "cannot move any further" buzz plays */
         const int maxv = (psp_dve_cable() == PSP_CABLE_COMPONENT) ? 3 : 2; /* 480p only with a component cable; 480i and 240p also with the composite one */
-        if (!psp_opt_tv_ready()) {
-            play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs);
+        if (psp_opt_tv_locked()) {
+            play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs); /* no TV support, or no cable: the value is kept as it is */
             return;
         }
         nv = sVal[row] + dir;
@@ -1790,11 +1922,31 @@ static const u8 *psp_opt_page_rows(int *n) {
             }
             return sPgPacks;
         }
-        case PG_NET: *n = (int) sizeof(sPgNet); return sPgNet;
+        case PG_NET:
+            if (sFsMode) {
+                *n = (int) sizeof(sPgNetFs);
+                return sPgNetFs;
+            }
+            *n = (int) sizeof(sPgNet);
+            return sPgNet;
 #if PSP_NETPLAY
         case PG_RULES: *n = (int) sizeof(sPgRules); return sPgRules;
+        case PG_HOST: *n = (int) sizeof(sPgHost); return sPgHost;
+        case PG_ROOMS: {
+            int k;
+            for (k = 0; k < sFsRoomCount && k < PSP_NP_MAX_ROOMS; k++) {
+                sPgRooms[k] = (u8) (ROW_ROOM0 + k);
+            }
+            sPgRooms[k] = ROW_ROOMSEARCH;
+            *n = k + 1;
+            return sPgRooms;
+        }
 #endif
         default:
+            if (sFsMode) {
+                *n = (int) sizeof(sPgMainFs);
+                return sPgMainFs;
+            }
             if (psp_netplay_in_room()) {
                 *n = (int) sizeof(sPgMain);
                 return sPgMain;
@@ -1862,6 +2014,27 @@ static const char *const sTrDescPack[LANG_COUNT] = TR(GA ": use this pack. Packs
                                                       GA " デ コノ パックヲ ツカウ");
 static const char *const sTrDescRule[LANG_COUNT] = TR("Chosen by the host when the room was made.", "Choisi par l'hôte en créant la partie.",
                                                       "Vom Host beim Erstellen des Raums gewählt.", "ホストガ ヘヤヲ ツクルトキニ キメタ");
+static const char *const sTrDescRoom[LANG_COUNT] = TR(GA ": join this room. You play on the host's save file.",
+                                                      GA " : rejoindre. Tu joues sur la sauvegarde de l'hôte.",
+                                                      GA ": beitreten. Gespielt wird mit dem Spielstand des Hosts.", GA " デ サンカ");
+#if PSP_NETPLAY
+/* Host a Game: what each rule does (its own words; sm64coopdx has the same settings) */
+static const char *const sTrDescHs[PSP_NP_SET_COUNT][LANG_COUNT] = {
+    TR("Shows each player's name over their head.", "Affiche le pseudo au-dessus de chaque joueur.", "Zeigt den Namen über jedem Spieler.",
+       "プレイヤーノ ナマエヲ ヒョウジ"),
+    TR("Whether players pass through, push each other, or can hurt each other.", "Les joueurs se traversent, se poussent ou se blessent.",
+       "Spieler gehen durch, schubsen oder verletzen sich.", "プレイヤードウシノ セッショク"),
+    TR("How far players knock each other back.", "La distance du recul entre joueurs.", "Wie weit Spieler sich zurückstoßen.", "フットブ キョリ"),
+    TR("What both players do when one of them gets a star.", "Ce qui se passe quand un joueur prend une étoile.",
+       "Was passiert, wenn einer einen Stern holt.", "スターヲ トッタアト"),
+    TR("A player who dies floats in a bubble until the other one frees them.", "Un joueur mort flotte dans une bulle jusqu'à ce que l'autre le libère.",
+       "Wer stirbt, schwebt in einer Blase, bis der andere ihn befreit.", "ヤラレタラ バブルデ マツ"),
+    TR("New files start without Lakitu's opening.", "Les nouveaux fichiers commencent sans l'intro de Lakitu.", "Neue Dateien starten ohne Lakitus Intro.",
+       "オープニングヲ トバス"),
+    TR("START pauses at any moment, even in the air.", "START met en pause à tout moment, même en l'air.", "START pausiert jederzeit, auch in der Luft.",
+       "イツデモ ポーズ デキル"),
+};
+#endif
 static const char *const sTrDescVol[LANG_COUNT] = TR("100 is the game's original loudness.", "100 = le volume d'origine du jeu.",
                                                      "100 = Originallautstärke des Spiels.", "100ガ オリジナルノ オオキサ");
 static const struct { u8 row; const char *t[LANG_COUNT]; } sDesc[] = {
@@ -1941,6 +2114,17 @@ static const struct { u8 row; const char *t[LANG_COUNT]; } sDesc[] = {
                       "Deine Figur im Raum. Zwei Spieler können nicht dieselbe nehmen.", "ヘヤデ ツカウ キャラクター") },
     { ROW_NETRULES, TR("The rules the host chose for this room (read only).", "Les règles choisies par l'hôte (lecture seule).",
                        "Die Regeln, die der Host gewählt hat (nur lesen).", "ホストガ キメタ ルール") },
+    { ROW_NETPAGE, TR("Host or join a room with a PSP nearby (Ad Hoc). The WLAN switch must be on.",
+                      "Crée ou rejoins une partie avec une PSP proche (Ad Hoc). Le WLAN doit être activé.",
+                      "Raum mit einer PSP in der Nähe (Ad Hoc). Der WLAN-Schalter muss an sein.", "チカクノ PSPト アソブ (WLANヲ オン)") },
+    { ROW_NETHOST, TR("Pick the room's rules, then a file: the room opens with that file.",
+                      "Choisis les règles, puis un fichier : la partie s'ouvre avec lui.",
+                      "Regeln wählen, dann eine Datei: der Raum öffnet mit ihr.", "ルールト ファイルヲ エラブト ヘヤガ ヒラク") },
+    { ROW_NETJOIN, TR("Lists the rooms nearby. You play on the host's save file.", "Liste les parties proches. Tu joues sur la sauvegarde de l'hôte.",
+                      "Zeigt Räume in der Nähe. Gespielt wird mit dem Spielstand des Hosts.", "チカクノ ヘヤヲ サガス") },
+    { ROW_HOSTOPEN, TR("Back to the files: the room opens when you pick one.", "Retour aux fichiers : la partie s'ouvre en choisissant un fichier.",
+                       "Zurück zu den Dateien: der Raum öffnet, wenn du eine wählst.", "ファイルヲ エラブト ヘヤガ ヒラク") },
+    { ROW_ROOMSEARCH, TR("Looks for rooms again.", "Cherche à nouveau des parties.", "Sucht erneut nach Räumen.", "モウイチド サガス") },
     { ROW_NETLEAVE, TR("Leaves the multiplayer room.", "Quitte la partie multijoueur.", "Verlässt den Mehrspieler-Raum.", "ヘヤヲ デル") },
 };
 
@@ -1950,8 +2134,9 @@ static const char *psp_opt_desc(int row) {
     if (row >= ROW_BIND0 && row < ROW_BIND0 + NUM_BINDS) return LT(sTrDescBind);
     if (row == ROW_MUSIC || row == ROW_SFX) return LT(sTrDescVol);
     if (IS_PACK_ROW(row) && row != ROW_PACK0) return LT(sTrDescPack);
+    if (IS_ROOM_ROW(row)) return LT(sTrDescRoom);
 #if PSP_NETPLAY
-    if (row >= ROW_RULE0 && row < ROW_RULE0 + PSP_NP_SET_COUNT) return LT(sTrDescRule);
+    if (IS_RULE_ROW(row)) return (sPage == PG_HOST) ? LT(sTrDescHs[row - ROW_RULE0]) : LT(sTrDescRule);
 #endif
     for (i = 0; i < (int) (sizeof(sDesc) / sizeof(sDesc[0])); i++) {
         if (sDesc[i].row == row) {
@@ -2087,7 +2272,99 @@ static f32 psp_opt_fadeout(f32 v) {
     return (v > 0.15f) ? v - 0.15f : 0.0f;
 }
 
-static void psp_opt_draw(void) {
+/* 60 fps: the menu is built once per game tick (30 Hz), so on its own it would move at 30 Hz. Like the HUD and the dialogs, it is drawn
+ * at the midpoint between the last two ticks, and right before the tick's 2nd frame (pc_main.c patch_interpolations) the matrices of
+ * the parts that move (the slide, the cursor bar, the scroll) and the title's letters are rewritten with the real state: it moves at
+ * 60 Hz. In 30 fps mode the patch is applied before the only frame, so the real state is what is shown. */
+enum { MP_SLIDE, MP_UNSLIDE, MP_BAR_MAIN, MP_BAR_PANEL, MP_SCROLL };
+#define MP_MAX 8
+static struct {
+    Gfx *pos;
+    u8 kind;
+} sMp[MP_MAX];
+static int sMpN, sMpMoving, sMpNv;
+static Gfx *sMpTitle0, *sMpTitle1; /* the title's commands (screen-space texture rectangles) */
+static int sMpTitleX, sMpTitleY;   /* the slide the title was drawn with */
+
+static void psp_opt_mp_xy(int kind, f32 *x, f32 *y) {
+    f32 rel;
+    switch (kind) {
+        case MP_SLIDE: *x = sAnimX; *y = sAnimY; break;
+        case MP_UNSLIDE: *x = -sAnimX; *y = -sAnimY; break;
+        case MP_BAR_MAIN: *x = (f32) (160 - MAIN_BW / 2 + 5); *y = (f32) (MAIN_TOP - 5) - (f32) MAIN_RH * sBarF; break;
+        case MP_BAR_PANEL:
+            rel = sBarF - sScrollF;
+            rel = (rel < 0.0f) ? 0.0f : ((rel > (f32) (sMpNv - 1)) ? (f32) (sMpNv - 1) : rel);
+            *x = (f32) (PANEL_X + 5);
+            *y = (f32) (PANEL_TOP - 5) - (f32) PANEL_RH * rel;
+            break;
+        default: *x = 0.0f; *y = (f32) PANEL_RH * sScrollF; break; /* MP_SCROLL */
+    }
+}
+
+/* a translation (pushed) that follows one of the animations, and is patched for the 2nd frame */
+static void psp_opt_mp_push(int kind) {
+    Gfx *pos = gDisplayListHead;
+    f32 x, y;
+    psp_opt_mp_xy(kind, &x, &y);
+    create_dl_translation_matrix(MENU_MTX_PUSH, x, y, 0.0f);
+    if (gDisplayListHead != pos && sMpN < MP_MAX) {
+        sMp[sMpN].pos = pos;
+        sMp[sMpN].kind = (u8) kind;
+        sMpN++;
+    }
+}
+
+/* the cursor bar: a box whose translation follows the bar's glide */
+static void psp_opt_bar_box(int kind, s16 w, s16 h, u8 a) {
+    psp_opt_mp_push(kind);
+    create_dl_scale_matrix(MENU_MTX_NOPUSH, w / 130.0f, h / 80.0f, 1.0f);
+    gDPSetEnvColor(gDisplayListHead++, 150, 115, 0, (u8) ((u32) a * sTextA / 255));
+    gSPDisplayList(gDisplayListHead++, dl_draw_text_bg_box);
+    gSPPopMatrix(gDisplayListHead++, G_MTX_MODELVIEW);
+}
+
+int psp_opt_patch_pending(void) {
+    return sMpMoving && (sMpN > 0 || sMpTitle0 != NULL);
+}
+
+void psp_opt_patch_interpolated(void) {
+    int k;
+    for (k = 0; k < sMpN; k++) {
+        Mtx *mtx = alloc_display_list(sizeof(Mtx));
+        f32 x, y;
+        if (mtx == NULL) {
+            break;
+        }
+        psp_opt_mp_xy(sMp[k].kind, &x, &y);
+        guTranslate(mtx, x, y, 0.0f);
+        gSPMatrix(sMp[k].pos, VIRTUAL_TO_PHYSICAL(mtx), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_PUSH);
+    }
+    if (sMpTitle0 != NULL) {
+        /* the title's letters are rectangles in screen coordinates (10.2 fixed point): they are moved by hand */
+        const int dx = psp_opt_round((sAnimX - (f32) sMpTitleX) * 4.0f), dy = -psp_opt_round((sAnimY - (f32) sMpTitleY) * 4.0f);
+        Gfx *g;
+        for (g = sMpTitle0; g < sMpTitle1 && (dx != 0 || dy != 0); g++) {
+            if ((u8) (g->words.w0 >> 24) != G_TEXRECT || g + 2 >= sMpTitle1) {
+                continue;
+            }
+#ifdef F3DEX_GBI_2E
+            g[0].words.w0 = (g[0].words.w0 & 0xFF000000u) | (((u32) ((s32) (g[0].words.w0 << 8) >> 8) + (u32) dx) & 0xFFFFFFu);
+            g[0].words.w1 = (g[0].words.w1 & 0xFF000000u) | (((u32) ((s32) (g[0].words.w1 << 8) >> 8) + (u32) dy) & 0xFFFFFFu);
+            g[1].words.w0 = (g[1].words.w0 & 0xFF000000u) | (((u32) ((s32) (g[1].words.w0 << 8) >> 8) + (u32) dx) & 0xFFFFFFu);
+            g[1].words.w1 = (g[1].words.w1 & 0xFF000000u) | (((u32) ((s32) (g[1].words.w1 << 8) >> 8) + (u32) dy) & 0xFFFFFFu);
+#else
+            g[0].words.w0 = (g[0].words.w0 & 0xFF000000u) | ((((g[0].words.w0 >> 12) + dx) & 0xFFFu) << 12) | (((g[0].words.w0) + dy) & 0xFFFu);
+            g[0].words.w1 = (g[0].words.w1 & 0xFF000000u) | ((((g[0].words.w1 >> 12) + dx) & 0xFFFu) << 12) | (((g[0].words.w1) + dy) & 0xFFFu);
+#endif
+            g += 2; /* (the rectangle takes 3 commands) */
+        }
+    }
+    sMpN = 0;
+    sMpTitle0 = sMpTitle1 = NULL;
+}
+
+static void psp_opt_draw_now(void) {
     u8 title[48], lab[96], val[64], sep[8], dl[3][DESC_LINE_MAX];
     const u8 *rows;
     int n, i, nv, ndl = 0;
@@ -2103,18 +2380,10 @@ static void psp_opt_draw(void) {
     tabi = psp_opt_tab_index(sPage);
     tab = (ntab > 1); /* (a section with one page has no < > and no "L/R: Page") */
     nv = isMain ? n : ((n < PAGE_VIS) ? n : PAGE_VIS);
+    sMpNv = nv;
     psp_opt_layout();
     shade_screen();
 
-    /* the animations: one step per frame */
-    sAnimT++;
-    sAnimX = psp_opt_lerp(sAnimX, 0.0f, 0.5f);
-    sAnimY = psp_opt_lerp(sAnimY, 0.0f, 0.42f);
-    sBarF = psp_opt_lerp(sBarF, (f32) sSel, 0.55f);
-    sScrollF = psp_opt_lerp(sScrollF, (f32) sScroll, 0.55f);
-    sValShake = psp_opt_fadeout(sValShake);
-    sRowShake = psp_opt_fadeout(sRowShake);
-    sTitleShake = psp_opt_fadeout(sTitleShake);
     ax = psp_opt_round(sAnimX);
     ay = psp_opt_round(sAnimY);
     {
@@ -2127,7 +2396,7 @@ static void psp_opt_draw(void) {
     }
     tshk = psp_opt_round(sinf((f32) sAnimT * 2.4f) * sTitleShake * 5.0f);
 
-    if (sPage == PG_TV && sVal[OPT_TVOUT] > 0) {
+    if (sPage == PG_TV && sVal[OPT_TVOUT] > 0 && !psp_opt_tv_locked()) {
         /* white frame at the edge of the image: shows how far the image reaches on your TV (if any side is not visible, lower the width / height) */
         /* from edge to edge of the REAL image: in 16:9 it is wider than the classic screen's 320 (like the HUD, which sticks to the edges) */
         const int bl = GFX_DIMENSIONS_RECT_FROM_LEFT_EDGE(0), br = GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(0);
@@ -2138,7 +2407,7 @@ static void psp_opt_draw(void) {
     }
 
     /* everything below moves with the slide (the corner texts are put back in place) */
-    create_dl_translation_matrix(MENU_MTX_PUSH, ax, ay, 0.0f);
+    psp_opt_mp_push(MP_SLIDE);
     sTextA = baseA;
 
     /* big title: HUD color letters (12 px per letter); in Japanese the HUD font has no kana, so it goes with the dialog font at 1.8x */
@@ -2160,12 +2429,15 @@ static void psp_opt_draw(void) {
         /* (the HUD letters are drawn in screen coordinates: the slide is added by hand) */
         gSPDisplayList(gDisplayListHead++, dl_rgba16_text_begin);
         gDPSetEnvColor(gDisplayListHead++, 255, 255, 255, baseA);
+        sMpTitle0 = gDisplayListHead;
         print_hud_lut_string(HUD_LUT_GLOBAL, 160 - (int) strlen(LT(sTrTitle[sPage])) * 6 + ax + tshk, 40 - ay, title);
+        sMpTitle1 = gDisplayListHead;
+        sMpTitleX = ax;
+        sMpTitleY = ay;
         gSPDisplayList(gDisplayListHead++, dl_rgba16_text_end);
     }
 
     {
-        static int sNcPoll = 0;
         if (--sNcPoll <= 0) {
             sNcPoll = 15;
             sNoCable = (psp_opt_tv_ready() && psp_dve_cable_state() == 0);
@@ -2176,18 +2448,38 @@ static void psp_opt_draw(void) {
     /* the status of the moment (a TV mode on trial, the cable, the room, a button being captured): the first line of the description box */
     status[0] = '\0';
 #if PSP_NETPLAY
-    if (sPage == PG_NET && psp_netplay_state() != PSP_NP_CONNECTED) {
+    if (!sFsMode && sPage == PG_NET && psp_netplay_state() != PSP_NP_CONNECTED) {
         snprintf(status, sizeof(status), "%s", psp_netplay_status()); /* (waiting for a player / reconnecting) */
         stCol = 2;
     }
+    if (sFsMode && (sPage == PG_NET || sPage == PG_HOST || sPage == PG_ROOMS)) {
+        /* file select: what the network is doing (looking for rooms, joining one, a room up, an error), or the room about to be hosted */
+        const int st = psp_netplay_state();
+        if (sPage == PG_ROOMS && !sFsJoining && st != PSP_NP_ERROR) {
+            if (sFsBusy) {
+                snprintf(status, sizeof(status), "%s", LT(sTrFs[10]));
+            } else if (sFsRoomCount == 0) {
+                snprintf(status, sizeof(status), "%s", LT(sTrFs[7]));
+            }
+        } else if ((sPage == PG_ROOMS && sFsJoining) || psp_fs_in_room() || st == PSP_NP_ERROR) {
+            snprintf(status, sizeof(status), "%.60s", psp_netplay_status());
+        } else if (sFsHostPending && sPage == PG_NET) {
+            snprintf(status, sizeof(status), "%s", LT(sTrFs[1]));
+        }
+        stCol = (st == PSP_NP_ERROR) ? 1 : 2;
+    }
 #endif
+    if (sPage == PG_GAMEPLAY && !sFsMode && !psp_opt_room_rules()) {
+        snprintf(status, sizeof(status), "%s", LT(sTrFs[14])); /* (the pause: the page is grey, it says where it is changed) */
+        stCol = 2;
+    }
     {
         const int left = gfx_scegu_tv_probation_left();
         if (left > 0) {
             snprintf(status, sizeof(status), LT(sTrTvKeep), sTvTxt[(sVal[OPT_TVOUT] > 0 && sVal[OPT_TVOUT] < 4) ? sVal[OPT_TVOUT] : 3], left);
             stCol = 1; /* 480p test: asks for confirmation */
         } else if (sPage == PG_TV && rows[sSel] == OPT_TVOUT && psp_opt_tv_ready()) {
-            /* real cable state (queried every ~0.25 s); if unknown, with the TV on the L help (reconnect) is shown */
+            /* real cable state (queried every ~0.5 s); if unknown (no cable module), with the TV on A reconnects it by hand */
             static int sCabPoll = 0, sCab = -1;
             if (--sCabPoll <= 0) {
                 sCabPoll = 15;
@@ -2203,8 +2495,9 @@ static void psp_opt_draw(void) {
             } else if (sVal[OPT_TVOUT] > 0) {
                 snprintf(status, sizeof(status), "%s", LT(sTrTvHelp));
             }
-        } else if (sPage == PG_TV && sVal[OPT_TVOUT] == 0 && !sTvAcc && psp_opt_tv_ready()) {
-            snprintf(status, sizeof(status), "%s", LT(sTrCable[0])); /* the page's rows are grey: it says why on any of them (no cable) */
+        }
+        if (sPage == PG_TV && sNoCable && psp_opt_tv_ready() && left == 0) {
+            snprintf(status, sizeof(status), "%s", LT(sTrCable[0])); /* the whole page is grey: it says why on any of its rows (no cable) */
         }
     }
     if (sPage == PG_CTRL && rows[sSel] >= ROW_BIND0 && rows[sSel] < ROW_BIND0 + NUM_BINDS && sCapture >= 0) {
@@ -2229,12 +2522,10 @@ static void psp_opt_draw(void) {
         if (isMain) {
             /* (5 of margin above the first bar and below the last one) */
             psp_opt_box(160 - MAIN_BW / 2, MAIN_TOP, MAIN_BW, MAIN_RH * (n - 1) + BAR_H + 10, 10, 20, 50, 190);
-            psp_opt_box(160 - MAIN_BW / 2 + 5, MAIN_TOP - 5 - psp_opt_round(MAIN_RH * sBarF), MAIN_BW - 10, BAR_H, 150, 115, 0, barA);
+            psp_opt_bar_box(MP_BAR_MAIN, MAIN_BW - 10, BAR_H, barA);
         } else {
-            f32 rel = sBarF - sScrollF;
-            rel = (rel < 0.0f) ? 0.0f : ((rel > (f32) (nv - 1)) ? (f32) (nv - 1) : rel);
             psp_opt_box(PANEL_X, PANEL_TOP, PANEL_W, PANEL_RH * (nv - 1) + BAR_H + 10, 10, 20, 50, 190);
-            psp_opt_box(PANEL_X + 5, PANEL_TOP - 5 - psp_opt_round(PANEL_RH * rel), PANEL_W - 10, BAR_H, 150, 115, 0, barA);
+            psp_opt_bar_box(MP_BAR_PANEL, PANEL_W - 10, BAR_H, barA);
             if (ndl > 0) {
                 psp_opt_box(DESC_X, DESC_TOP, DESC_W, DESC_H, 0, 0, 0, 170);
             }
@@ -2274,6 +2565,7 @@ static void psp_opt_draw(void) {
         i0 = (i0 < 0) ? 0 : i0;
         i1 = (i1 > n) ? n : i1;
         psp_opt_str(sep, (psp_opt_lang() == LANG_JP) ? " " : ": ", sizeof(sep));
+        psp_opt_mp_push(MP_SCROLL); /* (the rows are placed as if the list were not scrolled: this matrix scrolls them) */
         for (i = i0; i < i1; i++) {
             const int row = rows[i];
             const f32 rel = (f32) i - sScrollF;
@@ -2290,7 +2582,7 @@ static void psp_opt_draw(void) {
             }
             rf = (rel < 0.0f) ? 1.0f + 2.0f * rel : ((rel > (f32) (nv - 1)) ? 1.0f - 2.0f * (rel - (f32) (nv - 1)) : 1.0f);
             sTextA = (u8) ((f32) baseA * rf);
-            y = PANEL_TOP - 5 - TEXT_TO_BAR - psp_opt_round(PANEL_RH * rel);
+            y = PANEL_TOP - 5 - TEXT_TO_BAR - PANEL_RH * i;
             if (IS_PACK_ROW(row)) {
                 /* a pack: its name, and the one in use says so in green */
                 const int inUse = (row - ROW_PACK0 == sVal[OPT_TEXPACK]);
@@ -2344,6 +2636,7 @@ static void psp_opt_draw(void) {
 #endif
             }
         }
+        gSPPopMatrix(gDisplayListHead++, G_MTX_MODELVIEW);
         sTextA = baseA;
 #if !defined(VERSION_JP) && !defined(VERSION_SH)
         /* up/down arrows at the right of the panel (bobbing): there are more rows in that direction */
@@ -2370,10 +2663,12 @@ static void psp_opt_draw(void) {
     }
     /* the corner texts stay where they are (the slide is taken off) */
     sTextA = 255;
-    psp_opt_text(48 - ax, 9 - ay, LT(sTrBack), 0); /* bottom left corner */
+    psp_opt_mp_push(MP_UNSLIDE);
+    psp_opt_text(48, 9, LT(sTrBack), 0); /* bottom left corner */
     if (tab) {
-        psp_opt_text(272 - ax, 9 - ay, LT(sTrLRPage), 0); /* bottom right corner */
+        psp_opt_text(272, 9, LT(sTrLRPage), 0); /* bottom right corner */
     }
+    gSPPopMatrix(gDisplayListHead++, G_MTX_MODELVIEW);
     sTextA = baseA;
     gSPDisplayList(gDisplayListHead++, dl_ia_text_end);
 #if defined(VERSION_JP) || defined(VERSION_SH)
@@ -2393,7 +2688,7 @@ static void psp_opt_draw(void) {
         const f32 rel = (f32) sSel - sScrollF;
         if (!psp_opt_is_action(row) && rel > -0.5f && rel < (f32) nv - 0.5f) {
             /* (measured again: the same width the row was drawn with) */
-            const int y = PANEL_TOP - 5 - TEXT_TO_BAR - psp_opt_round(PANEL_RH * rel);
+            const int y = PANEL_TOP - 5 - TEXT_TO_BAR - PANEL_RH * sSel; /* (scrolled by the matrix, like the rows) */
             const int shx = psp_opt_round(sinf((f32) sAnimT * 2.4f) * sRowShake * 4.0f);
             s16 tw;
             f32 sx = 1.0f;
@@ -2403,12 +2698,14 @@ static void psp_opt_draw(void) {
             if (tw > ROW_TEXT_MAXW) {
                 sx = (f32) ROW_TEXT_MAXW / tw;
             }
+            psp_opt_mp_push(MP_SCROLL);
             if (psp_opt_can_dec(row)) {
                 psp_opt_tri(0, 160 - (s16) (tw * sx) / 2 - 11 + shx, y + 9);
             }
             if (psp_opt_can_inc(row)) {
                 psp_opt_tri(1, 160 + (s16) (tw * sx) / 2 + 5 + shx, y + 9);
             }
+            gSPPopMatrix(gDisplayListHead++, G_MTX_MODELVIEW);
         }
         if (n > nv) {
             const int b = psp_opt_round(bob * 2.0f);
@@ -2423,6 +2720,33 @@ static void psp_opt_draw(void) {
 #endif
     gSPPopMatrix(gDisplayListHead++, G_MTX_MODELVIEW);
     sTextA = 255;
+}
+
+/* one game tick of the menu: the animations take a step and the menu is drawn at the midpoint between the last tick and this one
+ * (psp_opt_patch_interpolated() moves it to this tick's state for the 2nd frame) */
+static void psp_opt_draw(void) {
+    const f32 x0 = sAnimX, y0 = sAnimY, b0 = sBarF, s0 = sScrollF; /* (the last tick's state, or where a new slide starts) */
+    f32 x1, y1, b1, s1;
+    sAnimT++;
+    sAnimX = x1 = psp_opt_lerp(sAnimX, 0.0f, 0.5f);
+    sAnimY = y1 = psp_opt_lerp(sAnimY, 0.0f, 0.42f);
+    sBarF = b1 = psp_opt_lerp(sBarF, (f32) sSel, 0.55f);
+    sScrollF = s1 = psp_opt_lerp(sScrollF, (f32) sScroll, 0.55f);
+    sValShake = psp_opt_fadeout(sValShake);
+    sRowShake = psp_opt_fadeout(sRowShake);
+    sTitleShake = psp_opt_fadeout(sTitleShake);
+    sMpMoving = (x1 != x0 || y1 != y0 || b1 != b0 || s1 != s0);
+    sAnimX = 0.5f * (x0 + x1);
+    sAnimY = 0.5f * (y0 + y1);
+    sBarF = 0.5f * (b0 + b1);
+    sScrollF = 0.5f * (s0 + s1);
+    sMpN = 0;
+    sMpTitle0 = sMpTitle1 = NULL;
+    psp_opt_draw_now();
+    sAnimX = x1;
+    sAnimY = y1;
+    sBarF = b1;
+    sScrollF = s1;
 }
 
 /* "SOUND: CPU / ME": which processor synthesizes the audio (the main CPU or the Media Engine). It is drawn on both pauses (castle and levels) only if
@@ -2946,21 +3270,33 @@ void psp_np_hud_draw(void) {
 }
 #endif /* PSP_NETPLAY */
 
-static void psp_opt_close(void) {
+static void psp_opt_close_snd(int snd) {
     sOpen = 0;
     sCapture = -1;
+    if (sFsMode) {
+        const int st = psp_netplay_state();
+        sFsWaitRelease = 1; /* the button that closed it must not also click on the file under the hand */
+        if (st == PSP_NP_SEARCHING || st == PSP_NP_ERROR || (st == PSP_NP_JOINING && sFsJoining && !sFsStart)) {
+            psp_netplay_leave(); /* (stops looking for rooms / joining one; a room that is up stays) */
+        }
+        sFsJoining = 0;
+        sFsHsDirty = 0; /* (the rules are written below with the rest) */
+    }
     if (sSndDirty) {
         /* same as when choosing it in the file menu: it is stored in the save file (a single write, on close) */
         save_file_set_sound_mode(sSndMode);
         sSndDirty = 0;
     }
     psp_options_save_file(sCfgName);
-    play_sound(SOUND_MENU_PAUSE_2, gDefaultSoundArgs);
+    play_sound(snd, gDefaultSoundArgs);
+}
+static void psp_opt_close(void) {
+    psp_opt_close_snd(sFsMode ? SOUND_MENU_CAMERA_ZOOM_OUT : SOUND_MENU_PAUSE_2);
 }
 
 /* Closes the options menu from outside (the pause it lives in was closed by the game: see psp_close_pause_menu in ingame_menu.c). */
 void psp_options_abort(void) {
-    if (sOpen) {
+    if (sOpen && !sFsMode) {
         psp_opt_close();
     }
 }
@@ -3013,64 +3349,113 @@ static void psp_opt_enter_tab(int page) {
 
 /* 1 = the Options menu is open on the pause screen (the HUD leaves the top middle to its title) */
 int psp_options_pause_is_open(void) {
-    return sOpen;
+    return sOpen && !sFsMode;
 }
+
+/* a TV change that reverted by itself (the 480p test expired or was cancelled, or the output could not be routed): the row shows what really happens */
+static void psp_opt_tv_revert_check(void) {
+    const int rv = gfx_scegu_tv_take_revert();
+    if (rv >= 0 && rv != sVal[OPT_TVOUT]) {
+        sVal[OPT_TVOUT] = rv;
+        psp_opt_apply();
+        psp_options_save_file(NULL);
+        play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs);
+    }
+}
+
+/* opens the menu on its main list: fs = 1 on the file select (SELECT), 0 on the pause (R) */
+static void psp_opt_open(int fs) {
+    sOpen = 1;
+    sFsMode = fs;
+    sFsJoining = 0;
+    sFsHsDirty = 0;
+    sPage = PG_MAIN;
+    sSel = 0;
+    sScroll = 0;
+    sJustOpened = 1;
+    sCapture = -1;
+    sWaitRelease = 0;
+    sPrevX = sPrevY = sTimeX = sTimeY = 0;
+    sPrevRaw = gPspRawButtons; /* what is being pressed on opening (R / SELECT) does not count */
+    psp_opt_anim_snap();
+    sNcPoll = 0;
+    sNoCable = (psp_opt_tv_ready() && psp_dve_cable_state() == 0); /* (the TV page's rows are right from the first frame) */
+    sAnimFade = 0;
+    sAnimX = 0.0f;
+    sAnimY = -ANIM_SLIDE_OPEN; /* it slides in from below the screen */
+    sVal[OPT_SHOWFPS] = gRenderFPS ? 1 : 0;
+    sSndMode = save_file_get_sound_mode();
+    if (sSndMode > 2) {
+        sSndMode = 0;
+    }
+    sSndDirty = 0;
+    play_sound(SOUND_MENU_CAMERA_ZOOM_IN, gDefaultSoundArgs);
+}
+
+static int psp_opt_input(struct Controller *c);
 
 int psp_options_pause_frame(int can_open) {
     struct Controller *c = gPlayer3Controller;
-    const u8 *rows;
-    unsigned int raw, pressed;
-    int n, dx, dy;
 
     psp_options_poll();
-
-    {
-        /* a TV change that reverted by itself (the 480p test expired or was cancelled, or the output could not be routed): the row shows what really happens */
-        const int rv = gfx_scegu_tv_take_revert();
-        if (rv >= 0 && rv != sVal[OPT_TVOUT]) {
-            sVal[OPT_TVOUT] = rv;
-            psp_opt_apply();
-            psp_options_save_file(NULL);
-            play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs);
-        }
-    }
+    psp_opt_tv_revert_check();
 
     if (!sOpen) {
         if (!can_open || !(c->buttonPressed & R_TRIG)
             || (c->buttonDown & (L_TRIG | Z_TRIG | B_BUTTON | A_BUTTON | START_BUTTON))) {
             return 0;
         }
-        sOpen = 1;
-        sPage = PG_MAIN;
-        sSel = 0;
-        sScroll = 0;
-        sJustOpened = 1;
-        sCapture = -1;
-        sWaitRelease = 0;
-        sPrevX = sPrevY = sTimeX = sTimeY = 0;
-        sPrevRaw = gPspRawButtons; /* what is being pressed on opening (the R) does not count */
-        psp_opt_anim_snap();
-        sAnimFade = 0;
-        sAnimX = 0.0f;
-        sAnimY = -ANIM_SLIDE_OPEN; /* it slides in from below the screen */
-        sVal[OPT_SHOWFPS] = gRenderFPS ? 1 : 0;
-        sSndMode = save_file_get_sound_mode();
-        if (sSndMode > 2) {
-            sSndMode = 0;
-        }
-        sSndDirty = 0;
-        play_sound(SOUND_MENU_CAMERA_ZOOM_IN, gDefaultSoundArgs);
+        psp_opt_open(0);
+    } else if (sFsMode) {
+        return 0; /* (open on the file select: not the pause's) */
     }
+    if (!psp_opt_input(c)) {
+        return psp_opt_closed_frame(c);
+    }
+    psp_opt_draw();
+    return 1;
+}
 
 #if PSP_NETPLAY
-    if ((sPage == PG_NET || sPage == PG_RULES) && !psp_netplay_in_room()) {
+/* Join a Game (file select): looks for rooms again */
+static void psp_opt_fs_browse(void) {
+    const int st = psp_netplay_state();
+    if (st == PSP_NP_ERROR || st == PSP_NP_JOINING) {
+        psp_netplay_leave();
+    }
+    sFsJoining = 0;
+    psp_netplay_browse();
+    play_sound(SOUND_MENU_CLICK_FILE_SELECT, gDefaultSoundArgs);
+}
+#endif
+
+/* One game tick of the open menu's buttons (pause and file select alike). 0 = it closed. */
+static int psp_opt_input(struct Controller *c) {
+    const u8 *rows;
+    (void) c;
+    unsigned int raw, pressed;
+    int n, dx, dy;
+
+#if PSP_NETPLAY
+    if (!sFsMode && (sPage == PG_NET || sPage == PG_RULES) && !psp_netplay_in_room()) {
         /* the room ended with its page open: back to the main page (where the Multiplayer row is gone too) */
         sPage = PG_MAIN;
         sSel = 0;
         sScroll = 0;
     }
-    if (sPage == PG_MAIN && sSel >= (int) sizeof(sPgMainSolo) && !psp_netplay_in_room()) {
+    if (!sFsMode && sPage == PG_MAIN && sSel >= (int) sizeof(sPgMainSolo) && !psp_netplay_in_room()) {
         sSel = (int) sizeof(sPgMainSolo) - 1;
+    }
+    if (sFsMode && sPage == PG_ROOMS && sFsJoining) {
+        if (psp_netplay_state() == PSP_NP_CONNECTED && psp_netplay_save_override()) {
+            /* the host's save file is in: the game starts with it (psp_netplay_adopt_host_save put it in the current file) */
+            sFsStart = (gCurrSaveFileNum >= 1 && gCurrSaveFileNum <= NUM_SAVE_FILES) ? gCurrSaveFileNum : 1;
+            psp_opt_close_snd(SOUND_MENU_STAR_SOUND);
+            return 0;
+        }
+        if (psp_netplay_state() == PSP_NP_ERROR) {
+            sFsJoining = 0; /* (the status line says why; Search Again / B) */
+        }
     }
 #endif
     /* (the TV Output page opens without a cable too: its rows are grey and the description box says why) */
@@ -3079,6 +3464,12 @@ int psp_options_pause_frame(int can_open) {
     pressed = raw & ~sPrevRaw;
     sPrevRaw = raw;
     rows = psp_opt_page_rows(&n);
+    if (sSel >= n) {
+        sSel = n - 1;
+    }
+    if (sPage != PG_MAIN && sScroll > ((n > PAGE_VIS) ? n - PAGE_VIS : 0)) {
+        sScroll = (n > PAGE_VIS) ? n - PAGE_VIS : 0;
+    }
     if (sExitConfirm > 0 && (--sExitConfirm == 0 || sPage != PG_MAIN || rows[sSel] != ROW_EXITTITLE)) {
         sExitConfirm = 0; /* (the second X did not come, or the cursor left the row) */
     }
@@ -3116,9 +3507,7 @@ int psp_options_pause_frame(int can_open) {
             gfx_scegu_tv_cancel();
         }
     } else {
-        const int tvL = (sPage == PG_TV && psp_opt_page_rows(&n)[sSel] == OPT_TVOUT && psp_opt_tv_ready() && sVal[OPT_TVOUT] > 0
-                         && (pressed & PSP_CTRL_LTRIGGER)); /* (there L reconnects the TV, see below) */
-        if (psp_opt_tab_index(sPage) >= 0 && (pressed & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)) && !tvL) {
+        if (psp_opt_tab_index(sPage) >= 0 && (pressed & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER))) {
             /* L / R: the previous / next page of the section; at the first / last one the title shakes (no wrap-around). In a section the R button
              * does not close the menu: START does, and B goes back to the list. */
             const int dir = (pressed & PSP_CTRL_RTRIGGER) ? 1 : -1;
@@ -3131,29 +3520,49 @@ int psp_options_pause_frame(int can_open) {
                 sTitleShake = 1.0f;
                 play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs);
             }
-            psp_opt_draw();
             return 1;
         }
-        if (pressed & (configKeyStart | configKeyR)) {
+        /* START closes it (and R on the pause, SELECT on the file select, the buttons that open it) */
+        if (pressed & (configKeyStart | (sFsMode ? (PSP_CTRL_START | PSP_CTRL_SELECT) : configKeyR))) {
             psp_opt_close();
-            return psp_opt_closed_frame(c);
+            return 0;
         }
         if (pressed & configKeyB) {
             if (sPage == PG_MAIN) {
                 psp_opt_close();
-                return psp_opt_closed_frame(c);
+                return 0;
             }
 #if PSP_NETPLAY
             if (sPage == PG_RULES) {
                 psp_opt_enter_page(PG_NET, psp_opt_row_index(sPgNet, (int) sizeof(sPgNet), ROW_NETRULES));
+            } else if (sPage == PG_HOST) {
+                if (sFsHsDirty) {
+                    psp_options_save_file(NULL);
+                    sFsHsDirty = 0;
+                }
+                psp_opt_enter_page(PG_NET, psp_opt_row_index(sPgNetFs, (int) sizeof(sPgNetFs), ROW_NETHOST));
+            } else if (sPage == PG_ROOMS && sFsJoining) {
+                psp_opt_fs_browse(); /* (stops joining: back to the list) */
+            } else if (sPage == PG_ROOMS) {
+                psp_netplay_leave(); /* (stops looking for rooms) */
+                psp_opt_enter_page(PG_NET, psp_opt_row_index(sPgNetFs, (int) sizeof(sPgNetFs), ROW_NETJOIN));
             } else
 #endif
             {
                 psp_opt_back_to_main(psp_opt_page_entry(sPage)); /* the section's row on the main list */
             }
-            psp_opt_draw();
             return 1;
         }
+#if PSP_NETPLAY
+        if (sPage == PG_ROOMS && (pressed & PSP_CTRL_TRIANGLE)) {
+            if (sFsBusy) {
+                play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs);
+            } else {
+                psp_opt_fs_browse(); /* Triangle: Search Again from any row */
+            }
+            return 1;
+        }
+#endif
 
         dy = 0;
         dx = 0;
@@ -3189,10 +3598,6 @@ int psp_options_pause_frame(int can_open) {
                 }
             }
         }
-        if ((pressed & PSP_CTRL_LTRIGGER) && rows[sSel] == OPT_TVOUT && psp_opt_tv_ready() && sVal[OPT_TVOUT] > 0) {
-            gfx_scegu_tv_reconnect(); /* routes the output again (for example after unplugging and plugging the cable back in) */
-            play_sound(SOUND_MENU_CLICK_FILE_SELECT, gDefaultSoundArgs);
-        }
         if (pressed & configKeyA) {
             const int row = rows[sSel];
             if (row == ROW_SECSYS) {
@@ -3222,8 +3627,13 @@ int psp_options_pause_frame(int can_open) {
                 }
                 play_sound(SOUND_MENU_CHANGE_SELECT, gDefaultSoundArgs);
             } else if (row == ROW_GPRESET) {
-                psp_opt_reset_gameplay();
-                play_sound(SOUND_MENU_CHANGE_SELECT, gDefaultSoundArgs);
+                if (psp_opt_row_grey(row)) {
+                    play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs); /* (the pause: Gameplay is changed on the file select) */
+                    sRowShake = 1.0f;
+                } else {
+                    psp_opt_reset_gameplay();
+                    play_sound(SOUND_MENU_CHANGE_SELECT, gDefaultSoundArgs);
+                }
             } else if (row == ROW_TVPAGE) {
                 if (psp_opt_tv_access_now()) {
                     sTvAcc = 1;
@@ -3242,13 +3652,68 @@ int psp_options_pause_frame(int can_open) {
                     sExitConfirm = 0;
                     psp_opt_close();
                     psp_exit_to_title();
-                    return psp_opt_closed_frame(c);
+                    return 0;
                 }
             } else if (row == ROW_NETPAGE) {
+#if PSP_NETPLAY
+                if (psp_opt_row_grey(row)) {
+                    /* (file select) the multiplayer needs the WLAN switch on; a PSP Street has no WLAN at all */
+                    sFsWlan = psp_netplay_wlan_on(); /* (read again: it may have been turned on a moment ago) */
+                    if (!sFsWlan) {
+                        play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs);
+                        psp_np_hud_notice(psp_netplay_wlan_hw() ? PSP_NP_NOTE_WLAN_OFF : PSP_NP_NOTE_NO_WLAN);
+                        sRowShake = 1.0f;
+                        return 1;
+                    }
+                }
+#endif
                 psp_opt_enter_page(PG_NET, 0);
 #if PSP_NETPLAY
             } else if (row == ROW_NETRULES) {
                 psp_opt_enter_page(PG_RULES, 0);
+            } else if (sFsMode && row == ROW_NETHOST) {
+                if (psp_fs_in_room()) {
+                    psp_netplay_leave();
+                    play_sound(SOUND_MENU_CLICK_FILE_SELECT, gDefaultSoundArgs);
+                } else if (sFsHostPending) {
+                    sFsHostPending = 0; /* Cancel Hosting */
+                    play_sound(SOUND_MENU_CLICK_FILE_SELECT, gDefaultSoundArgs);
+                } else {
+                    psp_opt_enter_page(PG_HOST, 0); /* Host a Game: its rules first (Open Room is the first row) */
+                    sFsHsDirty = 0;
+                }
+            } else if (sFsMode && row == ROW_NETJOIN) {
+                if (psp_opt_row_grey(row)) {
+                    play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs);
+                } else {
+                    sFsHostPending = 0;
+                    sFsRoomCount = 0;
+                    psp_opt_enter_page(PG_ROOMS, 0);
+                    psp_opt_fs_browse();
+                }
+            } else if (row == ROW_HOSTOPEN) {
+                if (sFsHsDirty) {
+                    psp_options_save_file(NULL);
+                    sFsHsDirty = 0;
+                }
+                sFsHostPending = 1; /* the room opens when a file is picked (psp_options_fs_file_chosen) */
+                psp_opt_close_snd(SOUND_MENU_CLICK_FILE_SELECT);
+                return 0;
+            } else if (row == ROW_ROOMSEARCH) {
+                if (sFsBusy) {
+                    play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs);
+                } else {
+                    psp_opt_fs_browse();
+                }
+            } else if (IS_ROOM_ROW(row)) {
+                if (psp_opt_row_grey(row) || sFsJoining) {
+                    play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs);
+                    sRowShake = 1.0f;
+                } else {
+                    psp_netplay_join_room(row - ROW_ROOM0);
+                    sFsJoining = 1;
+                    play_sound(SOUND_MENU_CLICK_FILE_SELECT, gDefaultSoundArgs);
+                }
 #endif
             } else if (row == ROW_NETHOST || row == ROW_NETJOIN || row == ROW_NETLEAVE) {
                 if (psp_opt_net_grey(row)) {
@@ -3279,51 +3744,30 @@ int psp_options_pause_frame(int can_open) {
                 sCapture = row - ROW_BIND0;
                 sCaptureTimer = CAPTURE_TICKS;
                 play_sound(SOUND_MENU_CHANGE_SELECT, gDefaultSoundArgs);
-            } else if (psp_opt_row_grey(row) && row != OPT_TVOUT) {
+            } else if (psp_opt_row_grey(row)) {
                 play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs);
+            } else if (row == OPT_TVOUT && sVal[OPT_TVOUT] > 0) {
+                /* A on TV Output with a TV mode on: the picture is routed to the TV again. The game already does it by itself (cable plugged in again,
+                 * the system taking the output back); this is the manual way when the cable cannot be read */
+                gfx_scegu_tv_reconnect();
+                play_sound(SOUND_MENU_CLICK_FILE_SELECT, gDefaultSoundArgs);
             } else {
                 psp_opt_change(row, 1, 1);
             }
         }
     }
-
-    psp_opt_draw();
     return 1;
 }
 
-/* ------------------------------------------------------------------ the file select's Multiplayer menu (SELECT)
+/* ------------------------------------------------------------------ the Options menu on the file select (SELECT)
  *
- * Rooms are hosted and joined here, before a game is loaded (in the pause menu's Multiplayer page only the character and "Leave" are left):
- *  - Host a Game: back to the file select; the room opens when a file is picked, and that file is the room's (the one the other player gets).
+ * The same menu as the pause's (psp_opt_input / psp_opt_draw), opened before a file is picked: there the Gameplay page can be changed (in the pause
+ * it is grey: a game's rules are set before it starts) and the Multiplayer page hosts and joins rooms:
+ *  - Host a Game: its page picks the room's rules, then Open Room goes back to the files; the room opens when a file is picked, and that file is the
+ *    room's (the one the other player gets). As in sm64coopdx, the host sets the rules before the room is made and both players then only see them.
  *  - Join a Game: the rooms around are listed with their host's nickname and character, the players and the version (see psp_netplay_browse); picking one
  *    joins it and, once the host's save file has arrived, the game starts with it.
  *  - Character: the one this player plays as. */
-#if PSP_NETPLAY
-enum { FS_MAIN, FS_ROOMS, FS_JOINING, FS_HOST };
-static int sFsOpen, sFsScreen, sFsSel, sFsScroll, sFsHostPending, sFsStart, sFsWaitRelease;
-static unsigned int sFsPrevRaw;
-static int sFsPrevY, sFsTimeY, sFsPrevX, sFsTimeX;
-static PspNpRoom sFsRooms[PSP_NP_MAX_ROOMS];
-static int sFsRoomCount, sFsBusy;
-
-static const char *const sTrFs[13][LANG_COUNT] = {
-    TR("SELECT: Multiplayer", "SELECT : En ligne", "SELECT: Mehrspieler", "セレクト: オンライン"),
-    TR("Host: pick a file to open the room", "Hôte : choisis un fichier", "Host: Datei wählen", "ホスト: ファイルを エラブ"),
-    TR("Cancel Hosting", "Annuler", "Hosten abbrechen", "ホストを ヤメル"),
-    TR("Reading...", "Lecture...", "Wird gelesen...", "ヨミコミチュウ"),
-    TR("Full", "Complet", "Voll", "マンイン"),
-    TR("Other version", "Autre version", "Andere Version", "チガウ バージョン"),
-    TR("No answer", "Pas de réponse", "Keine Antwort", "ヘンジナシ"),
-    TR("No rooms found", "Aucune partie", "Keine Spiele", "ヘヤガ ミツカリマセン"),
-    TR("Triangle: Search again", "Triangle : Chercher", "Dreieck: Neu suchen", "サンカク: サガシナオス"),
-    TR("Room", "Partie", "Raum", "ヘヤ"),
-    TR("Looking for rooms...", "Recherche...", "Suche...", "サガシテイマス"),
-    TR("In a room", "Dans une partie", "Im Raum", "ヘヤニ イマス"),
-    TR("%d/%d", "%d/%d", "%d/%d", "%d/%d"), /* players (the US / European fonts got their slash in bin/segment2.c) */
-};
-static const char *const sFsRegion[4][2] = { { "U", "US" }, { "J", "JP" }, { "E", "EU" }, { "S", "SH" } };
-
-static int sFsWlan = 1, sFsWlanPoll; /* the WLAN switch is on (read every ~0.5 s while the file select runs) */
 
 /* left-aligned text (psp_opt_text centers it); grey: a hint that cannot be used right now */
 static void psp_fs_text_left_a(s16 x, s16 y, const char *txt, int grey, u8 alpha) {
@@ -3335,224 +3779,16 @@ static void psp_fs_text_left_a(s16 x, s16 y, const char *txt, int grey, u8 alpha
     print_generic_string(x, y, buf);
 }
 
-static void psp_fs_text_left_c(s16 x, s16 y, const char *txt, int grey) {
-    psp_fs_text_left_a(x, y, txt, grey, 255);
-}
-
-/* The "SELECT: Multiplayer" hint: shown for ~3 s each time the file select comes up, then it fades out (it would only be in the way). Measured in real time
+/* The "SELECT: Options" hint: shown for ~3 s each time the file select comes up, then it fades out (it would only be in the way). Measured in real time
  * from the first call of psp_options_fs_update; a gap of more than 0.5 s between calls means the file select was left and entered again. */
 #define FS_HINT_US 3000000U
 #define FS_HINT_FADE_US 500000U
 static u32 sFsHintStart, sFsHintLast;
-
-static void psp_fs_text_left(s16 x, s16 y, const char *txt) {
-    psp_fs_text_left_c(x, y, txt, 0);
-}
-
-static int psp_fs_in_room(void) {
-    const int st = psp_netplay_state();
-    return st == PSP_NP_HOSTING || st == PSP_NP_JOINING || st == PSP_NP_CONNECTED;
-}
-
-/* the main screen's rows: 0 = Host a Game / Cancel Hosting / Leave, 1 = Join a Game, 2 = Character */
-static const char *psp_fs_main_label(int row) {
-    if (row == 0) {
-        return psp_fs_in_room() ? LT(sTrNet[3]) : (sFsHostPending ? LT(sTrFs[2]) : LT(sTrNet[1]));
-    }
-    return (row == 1) ? LT(sTrNet[2]) : psp_opt_label(OPT_NETCHAR);
-}
-
-static void psp_fs_title(const char *t) {
-    u8 title[48];
-    psp_opt_str(title, t, sizeof(title));
-    if (psp_opt_lang() == LANG_JP) {
-        const f32 sc = 1.8f;
-        const s16 tx = 160 - (s16) ((f32) psp_opt_width(title) * sc * 0.5f);
-        int k;
-        gSPDisplayList(gDisplayListHead++, dl_ia_text_begin);
-        for (k = 0; k < 2; k++) {
-            gDPSetEnvColor(gDisplayListHead++, k ? 255 : 0, k ? 255 : 0, k ? 255 : 0, 255);
-            create_dl_translation_matrix(MENU_MTX_PUSH, tx + (k ? 0 : 1), 174 + (k ? 0 : -1), 0.0f);
-            create_dl_scale_matrix(MENU_MTX_NOPUSH, sc, sc, 1.0f);
-            print_generic_string(0, 0, title);
-            gSPPopMatrix(gDisplayListHead++, G_MTX_MODELVIEW);
-        }
-        gSPDisplayList(gDisplayListHead++, dl_ia_text_end);
-    } else {
-        gSPDisplayList(gDisplayListHead++, dl_rgba16_text_begin);
-        gDPSetEnvColor(gDisplayListHead++, 255, 255, 255, 255);
-        print_hud_lut_string(HUD_LUT_GLOBAL, 160 - (int) strlen(t) * 6, 40, title);
-        gSPDisplayList(gDisplayListHead++, dl_rgba16_text_end);
-    }
-}
-
-/* a room of the list: its host's nickname, then its character, players and version (or why it cannot be joined) */
-static void psp_fs_room_lines(const PspNpRoom *r, char *l1, int n1, char *l2, int n2) {
-    const char *reg = "?";
-    int k;
-    for (k = 0; k < 4; k++) {
-        if (r->region == sFsRegion[k][0][0]) {
-            reg = sFsRegion[k][1];
-        }
-    }
-    snprintf(l1, (size_t) n1, "%s", r->name[0] ? r->name : LT(sTrFs[9]));
-    switch (r->status) {
-        case PSP_NP_ROOM_READING: snprintf(l2, (size_t) n2, "%s", LT(sTrFs[3])); break;
-        case PSP_NP_ROOM_SILENT: snprintf(l2, (size_t) n2, "%s", LT(sTrFs[6])); break;
-        case PSP_NP_ROOM_OTHER: snprintf(l2, (size_t) n2, "%s", LT(sTrFs[5])); break;
-        default: {
-            char pl[24];
-            snprintf(pl, sizeof(pl), LT(sTrFs[12]), r->players, r->maxPlayers);
-            snprintf(l2, (size_t) n2, "%s - %s - %s%s%s", (r->character < PSP_CHAR_COUNT) ? sCharTxt[r->character] : "?", pl, reg,
-                     (r->status == PSP_NP_ROOM_FULL) ? " - " : "", (r->status == PSP_NP_ROOM_FULL) ? LT(sTrFs[4]) : "");
-            break;
-        }
-    }
-}
-
-/* The host settings screen (Host a Game): "Open Room" first, then the rules, 4 rows at a time with the scroll bar of the options pages. Drawn
- * like those pages (label, value under it, the selected row in red, arrows on the side) so the three menus look the same. */
-#define FS_HOST_ROWS (1 + PSP_NP_SET_COUNT)
-static const char *const sTrHsTitle[LANG_COUNT] = TR("HOST", "HOTE", "HOST", "ホスト"); /* (color font letters only) */
-static const char *const sTrJoinTitle[LANG_COUNT] = TR("JOIN", "REJOINDRE", "BEITRETEN", "サンカ");
-static const char *const sTrHsOpen[LANG_COUNT] = TR("Open Room", "Ouvrir la partie", "Raum öffnen", "ヘヤを ツクル");
-static int sFsHsDirty; /* a rule changed: sm64config.txt is written when the screen is left */
-
-static void psp_fs_draw_host(void) {
-    int i;
-    psp_fs_title(LT(sTrHsTitle));
-    if (FS_HOST_ROWS > 4) {
-        const int sh = 118 * 4 / FS_HOST_ROWS;
-        psp_opt_box(272, 150, 8, 118, 128, 128, 128, 200);
-        psp_opt_box(272, 150 - (118 - sh) * sFsScroll / (FS_HOST_ROWS - 4), 8, sh, 255, 255, 255, 255);
-    }
-    gSPDisplayList(gDisplayListHead++, dl_ia_text_begin);
-    for (i = sFsScroll; i < sFsScroll + 4 && i < FS_HOST_ROWS; i++) {
-        const int y = 140 - 32 * (i - sFsScroll);
-        const int col = (i == sFsSel) ? 1 : 0;
-        if (i == 0) {
-            psp_opt_text(160, y - 6, LT(sTrHsOpen), col);
-        } else {
-            psp_opt_text(160, y, LT(sTrHsLabel[i - 1]), col);
-            psp_opt_text(160, y - 13, LT(sTrHsVal[i - 1][sHs[i - 1]]), col);
-        }
-    }
-    psp_opt_text(48, 14, LT(sTrBack), 0);
-#if !defined(VERSION_JP) && !defined(VERSION_SH)
-    if (sFsSel > 0) {
-        const int ay = 140 - 32 * (sFsSel - sFsScroll) - 13;
-        u8 l[8], r[8];
-        psp_opt_str(l, "<", sizeof(l));
-        psp_opt_str(r, ">", sizeof(r));
-        gDPSetEnvColor(gDisplayListHead++, 255, 255, 255, 255);
-        if (sHs[sFsSel - 1] > 0) print_generic_string(88, ay, l);
-        if (sHs[sFsSel - 1] < sHsCount[sFsSel - 1] - 1) print_generic_string(222, ay, r);
-    }
-#endif
-    gSPDisplayList(gDisplayListHead++, dl_ia_text_end);
-#if defined(VERSION_JP) || defined(VERSION_SH)
-    if (sFsSel > 0) {
-        const int ay = 140 - 32 * (sFsSel - sFsScroll) - 13 + 12;
-        if (sHs[sFsSel - 1] > 0) psp_opt_tri(0, 88, ay);
-        if (sHs[sFsSel - 1] < sHsCount[sFsSel - 1] - 1) psp_opt_tri(1, 222, ay);
-    }
-#endif
-}
-
-static void psp_fs_draw_menu(void);
-static void psp_fs_draw(void) {
-    /* the file select draws with the depth test on (its background is a 3D plane): without turning it off the dark box ends up behind it */
-    gSPClearGeometryMode(gDisplayListHead++, G_ZBUFFER);
-    psp_opt_box(GFX_DIMENSIONS_FROM_LEFT_EDGE(0), SCREEN_HEIGHT, GFX_DIMENSIONS_FROM_RIGHT_EDGE(0) - GFX_DIMENSIONS_FROM_LEFT_EDGE(0), SCREEN_HEIGHT, 0, 0, 0, 200);
-    psp_fs_draw_menu();
-    gSPSetGeometryMode(gDisplayListHead++, G_ZBUFFER);
-}
-static void psp_fs_draw_menu(void) {
-    int i;
-    if (sFsScreen == FS_MAIN) {
-        psp_fs_title(LT(sTrTitle[PG_NET]));
-        gSPDisplayList(gDisplayListHead++, dl_ia_text_begin);
-        for (i = 0; i < 3; i++) {
-            const int y = 140 - 32 * i;
-            const int grey = (i == 1 && psp_fs_in_room());
-            const int col = grey ? ((i == sFsSel) ? 3 : 2) : ((i == sFsSel) ? 1 : 0);
-            if (i < 2) {
-                psp_opt_text(160, y - 6, psp_fs_main_label(i), col);
-            } else {
-                psp_opt_text(160, y, psp_fs_main_label(i), col);
-                psp_opt_text(160, y - 13, psp_opt_value_text(OPT_NETCHAR), col);
-            }
-        }
-        if (sFsSel == 2) {
-            const int ay = 140 - 32 * 2 - 13;
-#if !defined(VERSION_JP) && !defined(VERSION_SH)
-            u8 l[8], r[8];
-            psp_opt_str(l, "<", sizeof(l));
-            psp_opt_str(r, ">", sizeof(r));
-            gDPSetEnvColor(gDisplayListHead++, 255, 255, 255, 255);
-            if (psp_opt_can_dec(OPT_NETCHAR)) print_generic_string(88, ay, l);
-            if (psp_opt_can_inc(OPT_NETCHAR)) print_generic_string(222, ay, r);
-#else
-            (void) ay;
-#endif
-        }
-        psp_opt_text(48, 14, LT(sTrBack), 0);
-        if (psp_fs_in_room() || psp_netplay_state() == PSP_NP_ERROR) {
-            char nb[72];
-            snprintf(nb, sizeof(nb), "%.60s", psp_netplay_status());
-            psp_opt_text(170, 14, nb, 0);
-        }
-        gSPDisplayList(gDisplayListHead++, dl_ia_text_end);
-#if defined(VERSION_JP) || defined(VERSION_SH)
-        if (sFsSel == 2) {
-            const int ay = 140 - 32 * 2 - 13 + 12;
-            if (psp_opt_can_dec(OPT_NETCHAR)) psp_opt_tri(0, 88, ay);
-            if (psp_opt_can_inc(OPT_NETCHAR)) psp_opt_tri(1, 222, ay);
-        }
-#endif
-        return;
-    }
-
-    if (sFsScreen == FS_HOST) {
-        psp_fs_draw_host();
-        return;
-    }
-    psp_fs_title(LT(sTrJoinTitle)); /* (like HOST: one word in the color font, whose J now exists, see bin/segment2.c) */
-    gSPDisplayList(gDisplayListHead++, dl_ia_text_begin);
-    if (sFsScreen == FS_JOINING) {
-        char nb[72];
-        snprintf(nb, sizeof(nb), "%.60s", psp_netplay_status());
-        psp_opt_text(160, 110, nb, (psp_netplay_state() == PSP_NP_ERROR) ? 1 : 0);
-        psp_opt_text(48, 14, LT(sTrBack), 0);
-        gSPDisplayList(gDisplayListHead++, dl_ia_text_end);
-        return;
-    }
-    if (sFsRoomCount == 0) {
-        psp_opt_text(160, 110, sFsBusy ? LT(sTrFs[10]) : ((psp_netplay_state() == PSP_NP_ERROR) ? psp_netplay_status() : LT(sTrFs[7])),
-                     (psp_netplay_state() == PSP_NP_ERROR) ? 1 : 0);
-    }
-    for (i = sFsScroll; i < sFsScroll + 4 && i < sFsRoomCount; i++) {
-        char l1[40], l2[64];
-        const int y = 140 - 32 * (i - sFsScroll);
-        const int col = (sFsRooms[i].status != PSP_NP_ROOM_OPEN) ? ((i == sFsSel) ? 3 : 2) : ((i == sFsSel) ? 1 : 0);
-        psp_fs_room_lines(&sFsRooms[i], l1, (int) sizeof(l1), l2, (int) sizeof(l2));
-        psp_opt_text(160, y, l1, col);
-        psp_opt_text(160, y - 13, l2, col);
-    }
-    psp_opt_text(48, 14, LT(sTrBack), 0);
-    psp_opt_text(200, 14, sFsBusy ? LT(sTrFs[10]) : LT(sTrFs[8]), 0);
-    gSPDisplayList(gDisplayListHead++, dl_ia_text_end);
-}
-
-static void psp_fs_close(void) {
-    sFsOpen = 0;
-    sFsWaitRelease = 1; /* the button that closed it must not also click on the file under the hand */
-    play_sound(SOUND_MENU_CAMERA_ZOOM_OUT, gDefaultSoundArgs);
-}
+static unsigned int sFsPrevRaw;
 
 /* 1 while the menu is open (or its closing button is still held): the file select then neither moves its hand nor takes its buttons */
 int psp_options_fs_is_open(void) {
-    return sFsOpen || sFsWaitRelease;
+    return (sOpen && sFsMode) || sFsWaitRelease;
 }
 
 /* Once per game tick of the file select (lvl_update_obj_and_load_file_selected; the buttons are read here and not when drawing: a frame that is not drawn
@@ -3560,7 +3796,6 @@ int psp_options_fs_is_open(void) {
 void psp_options_fs_update(int can_open) {
     const unsigned int raw = gPspRawButtons;
     const unsigned int pressed = raw & ~sFsPrevRaw;
-    int dy, dx;
 
     psp_options_poll();
     sFsPrevRaw = raw;
@@ -3571,223 +3806,79 @@ void psp_options_fs_update(int can_open) {
         }
         sFsHintLast = now;
     }
+#if PSP_NETPLAY
     sFsRoomCount = psp_netplay_rooms(sFsRooms, PSP_NP_MAX_ROOMS, &sFsBusy);
     if (--sFsWlanPoll <= 0) {
         sFsWlanPoll = 15; /* (~0.5 s: the query is a call into the radio driver) */
         sFsWlan = psp_netplay_wlan_on();
     }
-    if (!sFsWlan && !psp_netplay_wlan_hw()) {
-        /* a PSP Street (E1000): it has no WLAN, so there is no multiplayer at all (no hint either, see psp_options_fs_draw) */
-        if (can_open && (pressed & PSP_CTRL_SELECT)) {
-            play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs);
-            psp_np_hud_notice(PSP_NP_NOTE_NO_WLAN);
+    {
+        const int onNet = sOpen && sFsMode && (sPage == PG_NET || sPage == PG_HOST || sPage == PG_ROOMS);
+        if (!sFsWlan && (onNet || sFsHostPending) && !psp_netplay_in_room() && !sFsJoining) {
+            /* the switch was turned off on a Multiplayer page (or with a room about to be hosted): there is nothing they can do, back to the list,
+             * and a notice says why */
+            if (psp_netplay_state() != PSP_NP_OFF) {
+                psp_netplay_leave(); /* (stops looking for rooms) */
+            }
+            sFsHostPending = 0;
+            if (onNet) {
+                if (sFsHsDirty) {
+                    psp_options_save_file(NULL);
+                    sFsHsDirty = 0;
+                }
+                psp_opt_back_to_main(ROW_NETPAGE);
+            }
+            if (psp_netplay_state() != PSP_NP_ERROR) {
+                psp_np_hud_notice(PSP_NP_NOTE_WLAN_OFF); /* (an error means the network already said it) */
+            }
         }
-        return;
     }
-    if (!sFsWlan && (sFsOpen || sFsHostPending) && !psp_netplay_in_room() && sFsScreen != FS_JOINING) {
-        /* the switch was turned off with the menu open (or a room about to be hosted): there is nothing it can do, it closes and says why */
-        if (psp_netplay_state() != PSP_NP_OFF) {
-            psp_netplay_leave(); /* (stops looking for rooms) */
-        }
-        sFsHostPending = 0;
-        if (sFsOpen) {
-            psp_fs_close();
-        }
-        if (psp_netplay_state() != PSP_NP_ERROR) {
-            psp_np_hud_notice(PSP_NP_NOTE_WLAN_OFF); /* (an error means the network already said it) */
-        }
-        return;
-    }
+#else
+    sFsWlan = 0;
+#endif
     if (sFsWaitRelease && !(raw & (configKeyA | configKeyB | configKeyStart | PSP_CTRL_START | PSP_CTRL_SELECT))) {
         sFsWaitRelease = 0;
     }
 
-    if (!sFsOpen) {
-        if (can_open && !sFsWaitRelease && (pressed & PSP_CTRL_SELECT) && !sFsWlan) {
-            /* the multiplayer needs the WLAN switch on: the menu does not open (it would only fail) */
-            sFsWlan = psp_netplay_wlan_on(); /* (read again: it may have been turned on a moment ago) */
-            if (!sFsWlan) {
-                play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs);
-                psp_np_hud_notice(PSP_NP_NOTE_WLAN_OFF);
-                return;
-            }
-        }
+    if (!sOpen) {
         if (can_open && !sFsWaitRelease && (pressed & PSP_CTRL_SELECT)) {
-            sFsOpen = 1;
-            sFsScreen = FS_MAIN;
-            sFsSel = 0;
-            sFsScroll = 0;
-            sFsPrevX = sFsPrevY = sFsTimeX = sFsTimeY = 0;
-            play_sound(SOUND_MENU_CAMERA_ZOOM_IN, gDefaultSoundArgs);
+            psp_opt_open(1);
         }
         return;
     }
-
-    dy = dx = 0;
-    if (gPspRawStickY > 50 || (raw & PSP_CTRL_UP)) dy = -1;
-    if (gPspRawStickY < -50 || (raw & PSP_CTRL_DOWN)) dy = 1;
-    if (gPspRawStickX > 50 || (raw & PSP_CTRL_RIGHT)) dx = 1;
-    if (gPspRawStickX < -50 || (raw & PSP_CTRL_LEFT)) dx = -1;
-    dy = psp_opt_repeat(dy, &sFsPrevY, &sFsTimeY);
-    dx = psp_opt_repeat(dx, &sFsPrevX, &sFsTimeX);
-
-    if (sFsScreen == FS_MAIN) {
-        if (pressed & (configKeyB | PSP_CTRL_SELECT | PSP_CTRL_START)) {
-            psp_fs_close();
-            return;
-        }
-        {
-            const int ns = psp_opt_nav(sFsSel, dy, 3, dy != 0 && sFsTimeY == 0, NULL); /* (Join, greyed out while in a room, can be stood on: X buzzes) */
-            if (ns >= 0) {
-                sFsSel = ns;
-                play_sound(SOUND_MENU_CHANGE_SELECT, gDefaultSoundArgs);
-            }
-        }
-        if (dx != 0 && sFsSel == 2) {
-            psp_opt_change(OPT_NETCHAR, dx, 0);
-        }
-        if (pressed & configKeyA) {
-            if (sFsSel == 0) {
-                if (psp_fs_in_room()) {
-                    psp_netplay_leave();
-                } else if (sFsHostPending) {
-                    sFsHostPending = 0; /* Cancel Hosting */
-                } else {
-                    /* Host a Game: its rules first (Open Room is the first row, so X twice hosts with the last ones) */
-                    sFsScreen = FS_HOST;
-                    sFsSel = 0;
-                    sFsScroll = 0;
-                    sFsHsDirty = 0;
-                }
-                play_sound(SOUND_MENU_CLICK_FILE_SELECT, gDefaultSoundArgs);
-            } else if (sFsSel == 1 && !psp_fs_in_room()) {
-                sFsHostPending = 0;
-                sFsScreen = FS_ROOMS;
-                sFsSel = 0;
-                sFsScroll = 0;
-                psp_netplay_browse();
-                play_sound(SOUND_MENU_CLICK_FILE_SELECT, gDefaultSoundArgs);
-            } else if (sFsSel == 2) {
-                psp_opt_change(OPT_NETCHAR, 1, 0);
-            } else {
-                play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs);
-            }
-        }
-    } else if (sFsScreen == FS_HOST) {
-        if (pressed & (configKeyB | PSP_CTRL_SELECT)) {
-            if (sFsHsDirty) {
-                psp_options_save_file(NULL);
-                sFsHsDirty = 0;
-            }
-            sFsScreen = FS_MAIN;
-            sFsSel = 0;
-            sFsScroll = 0;
-            play_sound(SOUND_MENU_CHANGE_SELECT, gDefaultSoundArgs);
-            return;
-        }
-        {
-            const int ns = psp_opt_nav(sFsSel, dy, FS_HOST_ROWS, dy != 0 && sFsTimeY == 0, &sFsScroll);
-            if (ns >= 0) {
-                sFsSel = ns;
-                play_sound(SOUND_MENU_CHANGE_SELECT, gDefaultSoundArgs);
-            }
-        }
-        if (sFsSel > 0 && (dx != 0 || (pressed & configKeyA))) {
-            const int k = sFsSel - 1;
-            int nv = sHs[k] + ((dx != 0) ? dx : 1);
-            if (dx == 0 && nv >= sHsCount[k]) {
-                nv = 0; /* (X goes round; the arrows stop at the ends, as on the options pages) */
-            }
-            if (nv >= 0 && nv < sHsCount[k] && nv != sHs[k]) {
-                sHs[k] = nv;
-                sFsHsDirty = 1;
-                play_sound(SOUND_MENU_CHANGE_SELECT, gDefaultSoundArgs);
-            }
-        } else if (sFsSel == 0 && (pressed & configKeyA)) {
-            if (sFsHsDirty) {
-                psp_options_save_file(NULL);
-                sFsHsDirty = 0;
-            }
-            sFsHostPending = 1; /* the room opens when a file is picked (psp_options_fs_file_chosen) */
-            sFsScreen = FS_MAIN;
-            sFsSel = 0;
-            sFsScroll = 0;
-            play_sound(SOUND_MENU_CLICK_FILE_SELECT, gDefaultSoundArgs);
-            psp_fs_close();
-            return;
-        }
-    } else if (sFsScreen == FS_ROOMS) {
-        if (pressed & (configKeyB | PSP_CTRL_SELECT)) {
-            psp_netplay_leave(); /* (stops browsing) */
-            sFsScreen = FS_MAIN;
-            sFsSel = 1;
-            play_sound(SOUND_MENU_CHANGE_SELECT, gDefaultSoundArgs);
-        } else {
-            if (sFsSel >= sFsRoomCount) {
-                sFsSel = (sFsRoomCount > 0) ? sFsRoomCount - 1 : 0;
-            }
-            {
-                const int ns = psp_opt_nav(sFsSel, dy, sFsRoomCount, dy != 0 && sFsTimeY == 0, &sFsScroll);
-                if (ns >= 0) {
-                    sFsSel = ns;
-                    play_sound(SOUND_MENU_CHANGE_SELECT, gDefaultSoundArgs);
-                }
-            }
-            if (pressed & PSP_CTRL_TRIANGLE) {
-                if (!sFsBusy) {
-                    sFsSel = sFsScroll = 0;
-                    psp_netplay_browse();
-                    play_sound(SOUND_MENU_CLICK_FILE_SELECT, gDefaultSoundArgs);
-                } else {
-                    play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs);
-                }
-            }
-            if (pressed & configKeyA) {
-                if (sFsSel < sFsRoomCount && sFsRooms[sFsSel].status == PSP_NP_ROOM_OPEN) {
-                    psp_netplay_join_room(sFsSel);
-                    sFsScreen = FS_JOINING;
-                    play_sound(SOUND_MENU_CLICK_FILE_SELECT, gDefaultSoundArgs);
-                } else {
-                    play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs);
-                }
-            }
-        }
-    } else { /* FS_JOINING */
-        if (psp_netplay_state() == PSP_NP_CONNECTED && psp_netplay_save_override()) {
-            /* the host's save file is in: the game starts with it (psp_netplay_adopt_host_save put it in the current file) */
-            sFsOpen = 0;
-            sFsStart = (gCurrSaveFileNum >= 1 && gCurrSaveFileNum <= NUM_SAVE_FILES) ? gCurrSaveFileNum : 1;
-            play_sound(SOUND_MENU_STAR_SOUND, gDefaultSoundArgs);
-            return;
-        }
-        if (pressed & configKeyB) {
-            psp_netplay_leave();
-            sFsScreen = FS_ROOMS;
-            sFsSel = sFsScroll = 0;
-            psp_netplay_browse();
-            play_sound(SOUND_MENU_CHANGE_SELECT, gDefaultSoundArgs);
-        }
+    if (!sFsMode) {
+        return; /* (cannot happen: the pause's is closed when the file select comes up) */
+    }
+    psp_opt_tv_revert_check();
+    if (!psp_opt_input(gPlayer3Controller)) {
+        gPlayer3Controller->buttonPressed = 0; /* (the file select must not take the press that closed it) */
     }
 }
 
 /* Once per drawn frame of the file select (geo_file_select_strings_and_menu_cursor): the menu while it is open, otherwise the SELECT hint (inside the
  * frame, under the buttons, like Star Road's) and what is going on when a room is being hosted or is up. */
 void psp_options_fs_draw(void) {
-    if (sFsOpen) {
-        psp_fs_draw();
+    if (sOpen && sFsMode) {
+        /* the file select draws with the depth test on (its background is a 3D plane): without turning it off the menu ends up behind it. The file
+         * select is brighter than a paused game: a darker backdrop under the pause menu's */
+        gSPClearGeometryMode(gDisplayListHead++, G_ZBUFFER);
+        psp_opt_box(GFX_DIMENSIONS_FROM_LEFT_EDGE(0), SCREEN_HEIGHT, GFX_DIMENSIONS_FROM_RIGHT_EDGE(0) - GFX_DIMENSIONS_FROM_LEFT_EDGE(0), SCREEN_HEIGHT, 0, 0, 0,
+                    170);
+        psp_opt_draw();
+        gSPSetGeometryMode(gDisplayListHead++, G_ZBUFFER);
         return;
     }
     gSPDisplayList(gDisplayListHead++, dl_ia_text_begin);
     /* (where Star Road puts its Hard Mode lines: bottom left, over the frame's edge). The host's line stays while a room is about to open or is open; the
      * SELECT hint only for its first seconds, and never at the same time */
     if (sFsHostPending) {
-        psp_fs_text_left(21, 10, LT(sTrFs[1]));
+        psp_fs_text_left_a(21, 10, LT(sTrFs[1]), 0, 255);
     } else if (psp_fs_in_room()) {
-        psp_fs_text_left(21, 10, LT(sTrFs[11]));
-    } else if (sFsHintLast != 0 && sceKernelGetSystemTimeLow() - sFsHintStart < FS_HINT_US && (sFsWlan || psp_netplay_wlan_hw())) {
+        psp_fs_text_left_a(21, 10, LT(sTrFs[11]), 0, 255);
+    } else if (sFsHintLast != 0 && sceKernelGetSystemTimeLow() - sFsHintStart < FS_HINT_US) {
         const u32 left = FS_HINT_US - (sceKernelGetSystemTimeLow() - sFsHintStart);
         const u8 alpha = (left >= FS_HINT_FADE_US) ? 255 : (u8) (255U * (left / 1000U) / (FS_HINT_FADE_US / 1000U));
-        psp_fs_text_left_a(21, 10, LT(sTrFs[0]), !sFsWlan, alpha); /* (grey with the WLAN off) */
+        psp_fs_text_left_a(21, 10, LT(sTrFs[0]), 0, alpha);
     }
     gSPDisplayList(gDisplayListHead++, dl_ia_text_end);
 }
@@ -3807,13 +3898,6 @@ int psp_options_fs_start(void) {
     sFsStart = 0;
     return f;
 }
-#else
-int psp_options_fs_is_open(void) { return 0; }
-void psp_options_fs_update(int can_open) { (void) can_open; }
-void psp_options_fs_draw(void) {}
-void psp_options_fs_file_chosen(int fileNum) { (void) fileNum; }
-int psp_options_fs_start(void) { return 0; }
-#endif
 
 /* The character chosen on the Multiplayer page (PSP_CHAR_*): the one this player plays as in a room */
 int psp_options_np_character(void) {
