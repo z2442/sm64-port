@@ -77,6 +77,12 @@ enum {
     OPT_TVSHIFT, /* TV Vertical Shift */
     OPT_NETCHAR, /* Character (Multiplayer page): the one this player plays as in a room (PSP_CHAR_*, sm64coopdx's characters) */
     OPT_TEXPACK, /* Texture Pack: uses the texpack folder next to the EBOOT, if there is one (psp_texpack.c) */
+    OPT_GP_STAR,  /* Gameplay page (PSP_GP_*, all Off by default): Stay in Level After Star */
+    OPT_GP_PAUSE, /* Pause Anywhere */
+    OPT_GP_INTRO, /* Skip Intro Cutscene */
+    OPT_GP_EXIT,  /* Exit Course Anytime */
+    OPT_GP_CAP,   /* Keep Cap */
+    OPT_GP_HUD43, /* 4:3 HUD */
     OPT_RESET,
     OPT_COUNT
 };
@@ -102,24 +108,28 @@ enum {
     ROW_NETLEAVE,  /* Leave the room */
     ROW_NETRULES,  /* entry to the Room Rules page (read only: the host settings the room plays by) */
     ROW_RULE0,     /* ROW_RULE0 .. ROW_RULE0 + PSP_NP_SET_COUNT - 1: one rule each */
-    ROW_EXITTITLE = ROW_RULE0 + PSP_NP_SET_COUNT /* Exit to Title: back to Mario's head (the title screen), asks a second X first */
+    ROW_EXITTITLE = ROW_RULE0 + PSP_NP_SET_COUNT, /* Exit to Title: back to Mario's head (the title screen), asks a second X first */
+    ROW_GAMEPLAY,  /* entry to the Gameplay page */
+    ROW_GPRESET    /* Gameplay "Reset to Defaults": all Off */
 };
+#define OPT_IS_GP(row) ((row) >= OPT_GP_STAR && (row) <= OPT_GP_HUD43)
 
-enum { PG_MAIN, PG_VIDEO, PG_AUDIO, PG_CTRL, PG_TV, PG_NET, PG_RULES };
+enum { PG_MAIN, PG_VIDEO, PG_AUDIO, PG_CTRL, PG_TV, PG_NET, PG_RULES, PG_GAMEPLAY };
 
-static const u8 sPgMain[] = { ROW_VIDEO, ROW_AUDIO, ROW_CONTROLS
+static const u8 sPgMain[] = { ROW_VIDEO, ROW_AUDIO, ROW_CONTROLS, ROW_GAMEPLAY
 #if PSP_NETPLAY
     , ROW_NETPAGE /* (only in a room: outside one, the page has nothing to do; rooms are hosted and joined from the file select) */
 #endif
     , ROW_EXITTITLE
 };
-static const u8 sPgMainSolo[] = { ROW_VIDEO, ROW_AUDIO, ROW_CONTROLS, ROW_EXITTITLE }; /* (outside a room) */
+static const u8 sPgMainSolo[] = { ROW_VIDEO, ROW_AUDIO, ROW_CONTROLS, ROW_GAMEPLAY, ROW_EXITTITLE }; /* (outside a room) */
 static int sExitConfirm; /* Exit to Title was pressed once: a second X within a few seconds really exits */
 /* (rooms are hosted and joined from the file select's Multiplayer menu, SELECT: here only the character and leaving the room are left) */
 static const u8 sPgNet[] = { OPT_NETCHAR, ROW_NETRULES, ROW_NETLEAVE };
 /* The room's rules, as sm64coopdx shows a client its server settings in the pause (greyed out there): here for both players and read only, since a
  * room keeps the rules its host chose on the file select (Host a Game) */
 static const u8 sPgRules[] = { ROW_RULE0, ROW_RULE0 + 1, ROW_RULE0 + 2, ROW_RULE0 + 3, ROW_RULE0 + 4, ROW_RULE0 + 5 };
+static const u8 sPgGameplay[] = { OPT_GP_STAR, OPT_GP_PAUSE, OPT_GP_INTRO, OPT_GP_EXIT, OPT_GP_CAP, OPT_GP_HUD43, ROW_GPRESET };
 static const u8 sPgAudio[] = { ROW_MUSIC, ROW_SFX, ROW_SOUNDMODE, ROW_AUDRESET };
 static const u8 sPgVideo[] = { OPT_FPSCAP, OPT_PACING, OPT_OBJDIST, OPT_FARDIST, OPT_CULLOBJ, OPT_TEXPACK, OPT_SHOWFPS, OPT_SOUNDCPU, ROW_TVPAGE, OPT_RESET };
 static const u8 sPgTv[] = { OPT_TVOUT, OPT_TVASPECT, OPT_TVAREA, OPT_TVAREAY, OPT_TVSHIFT, ROW_TVRESET };
@@ -171,6 +181,7 @@ int gPspOptTv = 0;             /* TV Output (psp_dve.h): 0 Off / 1 240p / 2 480i
 int gPspOptCullObj = 1;        /* 0 = original object culling (horizontal only), 1 = vertical too (default) */
 float gPspVolMusic = 1.0f;     /* music volume, 0.0 to 1.0 (1.0 = the game's original); read by effects.c */
 float gPspVolSfx = 1.0f;       /* sound effects volume, 0.0 to 1.0 */
+int gPspOptHud43 = 0;          /* 4:3 HUD (Gameplay page): read by hud.c */
 int gPspClockWant = 333;       /* fixed CPU clock (no longer an option): requested by gfx_psp.c at boot */
 unsigned int gPspOptChanges;   /* how many times an option was changed (read by the performance log) */
 
@@ -198,7 +209,7 @@ static const char *const sTvAspTxt[2] = { "4:3", "16:9" };
 static const char *const sTvShiftTxt[121] = { "-60","-59","-58","-57","-56","-55","-54","-53","-52","-51","-50","-49","-48","-47","-46","-45","-44","-43","-42","-41","-40","-39","-38","-37","-36","-35","-34","-33","-32","-31","-30","-29","-28","-27","-26","-25","-24","-23","-22","-21","-20","-19","-18","-17","-16","-15","-14","-13","-12","-11","-10","-9","-8","-7","-6","-5","-4","-3","-2","-1","0","1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","19","20","21","22","23","24","25","26","27","28","29","30","31","32","33","34","35","36","37","38","39","40","41","42","43","44","45","46","47","48","49","50","51","52","53","54","55","56","57","58","59","60" };
 #define TV_AREA_MIN 60 /* value i of the row is TV_AREA_MIN + i percent */
 static const char *const sTvAreaTxt[41] = { "60%","61%","62%","63%","64%","65%","66%","67%","68%","69%","70%","71%","72%","73%","74%","75%","76%","77%","78%","79%","80%","81%","82%","83%","84%","85%","86%","87%","88%","89%","90%","91%","92%","93%","94%","95%","96%","97%","98%","99%","100%" };
-static int sCount[OPT_COUNT] = { /* (Texture Pack: 1 + the packs found, see psp_opt_texpacks) */ 2, 2, 2, 2, 5, 5, 2, 4, 2, 41, 41, 121, PSP_CHAR_COUNT, 2, 0 };
+static int sCount[OPT_COUNT] = { /* (Texture Pack: 1 + the packs found, see psp_opt_texpacks) */ 2, 2, 2, 2, 5, 5, 2, 4, 2, 41, 41, 121, PSP_CHAR_COUNT, 2, 2, 2, 2, 2, 2, 2, 0 };
 
 /* The Texture Pack choices: "Off" and the packs found (psp_texpack.c); sets how many there are. */
 static const char *const *psp_opt_texpacks(void) {
@@ -207,9 +218,9 @@ static const char *const *psp_opt_texpacks(void) {
     return names;
 }
 
-static const int sDef[OPT_COUNT] = { 1, 0, 0, 0, 1, 1, 1, 0, 1, 40, 40, 60, 0, 0, 0 }; /* 60 fps, Keep FPS, counter Off, Object / Far Distance 150 %, culling Vertical */
+static const int sDef[OPT_COUNT] = { 1, 0, 0, 0, 1, 1, 1, 0, 1, 40, 40, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0 }; /* 60 fps, Keep FPS, counter Off, Object / Far Distance 150 %, culling Vertical */
 
-static int sVal[OPT_COUNT] = { 1, 0, 0, 0, 1, 1, 1, 0, 1, 40, 40, 60, 0, 0, 0 }; /* index chosen in each row */
+static int sVal[OPT_COUNT] = { 1, 0, 0, 0, 1, 1, 1, 0, 1, 40, 40, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0 }; /* index chosen in each row */
 #define VOL_STEP 5 /* the menu raises / lowers the volume in steps of 5 */
 static int sMusic = 100; /* 0 a 100 */
 static int sSfx = 100;
@@ -243,6 +254,25 @@ static void psp_opt_apply(void) {
     /* "FPS Counter": 0 = off, 1 = on-screen counter. No file log (final version). */
     gRenderFPS = sVal[OPT_SHOWFPS] ? 1 : 0;
     gPspFpsLogOff = 1;
+    gPspOptHud43 = sVal[OPT_GP_HUD43];
+}
+
+/* Is a multiplayer room on (or starting)? Then its rules decide instead of the Gameplay page (the same test psp_np_room_setting makes). */
+static int psp_opt_room_rules(void) {
+    return psp_netplay_in_room() || psp_netplay_state() == PSP_NP_STARTING;
+}
+
+int psp_opt_gp(int which) {
+    const int room = psp_opt_room_rules();
+    switch (which) {
+        case PSP_GP_STAR: return room ? psp_np_room_setting(PSP_NP_SET_STAR) : sVal[OPT_GP_STAR];
+        case PSP_GP_PAUSEANY: return room ? psp_np_room_setting(PSP_NP_SET_PAUSEANY) : sVal[OPT_GP_PAUSE];
+        case PSP_GP_SKIPINTRO: return room ? psp_np_room_setting(PSP_NP_SET_SKIPINTRO) : sVal[OPT_GP_INTRO];
+        case PSP_GP_EXITANY: return room ? 0 : sVal[OPT_GP_EXIT]; /* (in a room: the original, plus the room's own exit while linked, see ingame_menu.c) */
+        case PSP_GP_KEEPCAP: return room ? 0 : sVal[OPT_GP_CAP];  /* (in a room the cap must go the same way on both consoles) */
+        case PSP_GP_HUD43: return sVal[OPT_GP_HUD43];
+        default: return 0;
+    }
 }
 
 /* OLD options file: "SM64OPT 7" and then one "key value" line per option (missing or unrecognized ones keep their default
@@ -413,7 +443,7 @@ static int psp_opt_lang(void) {
 #endif
 }
 
-static const char *const sTrTitle[7][LANG_COUNT] = {
+static const char *const sTrTitle[8][LANG_COUNT] = {
     TR("OPTIONS", "OPTIONS", "OPTIONEN", "オプション"),
     TR("GRAPHICS", "GRAPHISMES", "GRAFIK", "グラフィック"),
     TR("AUDIO", "AUDIO", "AUDIO", "オーディオ"),
@@ -421,6 +451,7 @@ static const char *const sTrTitle[7][LANG_COUNT] = {
     TR("TV OUTPUT", "SORTIE TV", "TV AUSGABE", "TVシュツリョク"), /* (the V of the US color font comes from sm64coopdx, see bin/segment2.c) */
     TR("MULTIPLAYER", "MULTIJOUEUR", "MEHRSPIELER", "オンライン"),
     TR("RULES", "REGLES", "REGELN", "ルール"),
+    TR("GAMEPLAY", "GAMEPLAY", "GAMEPLAY", "ゲームプレイ"), /* (the US HUD font has no J, Q, V, X or Z: no "Extras", see bin/segment2.c) */
 };
 static const char *const sTrLabel[OPT_COUNT][LANG_COUNT] = {
     TR("FPS Limit", "Limite de FPS", "FPS-Limit", "FPSセイゲン"),
@@ -437,6 +468,12 @@ static const char *const sTrLabel[OPT_COUNT][LANG_COUNT] = {
     TR("TV Vertical Shift", "Décalage vertical TV", "TV vertikal", "TVタテイチ"),
     TR("Character", "Personnage", "Charakter", "キャラクター"),
     TR("Texture Pack", "Pack de textures", "Texturpaket", "テクスチャパック"),
+    TR("Stay in Level After Star", "Rester après une étoile", "Nach Stern im Level bleiben", "スターノアトモ コースニノコル"),
+    TR("Pause Anywhere", "Pause partout", "Überall pausieren", "ドコデモ ポーズ"),
+    TR("Skip Intro Cutscene", "Passer l'intro", "Intro überspringen", "オープニングを トバス"),
+    TR("Exit Course Anytime", "Quitter le niveau partout", "Level jederzeit verlassen", "イツデモ コースカラ デル"),
+    TR("Keep Cap", "Garder la casquette", "Mütze behalten", "ボウシヲ ナクサナイ"),
+    TR("4:3 HUD", "HUD 4:3", "HUD 4:3", "HUD 4:3"),
     TR("Reset to Defaults", "Réinitialiser", "Zurücksetzen", "ショキチニモドス"),
 };
 static const char *const sTrPacing[2][LANG_COUNT] = {
@@ -468,11 +505,12 @@ static const char *const sTrSndMode[3][LANG_COUNT] = {
     TR("Mono", "Mono", "Mono", "モノラル"),
     TR("Headset", "Casque", "Kopfhörer", "ヘッドホン"),
 };
-static const char *const sTrPage[4][LANG_COUNT] = {
+static const char *const sTrPage[5][LANG_COUNT] = {
     TR("Graphics", "Graphismes", "Grafik", "グラフィック"),
     TR("Audio", "Audio", "Audio", "オーディオ"),
     TR("Controls", "Commandes", "Steuerung", "コントロール"),
     TR("TV Settings", "Réglages TV", "TV-Einstellungen", "TVセッテイ"),
+    TR("Gameplay", "Gameplay", "Gameplay", "ゲームプレイ"),
 };
 static const char *const sTrAudio[3][LANG_COUNT] = {
     TR("Music Volume", "Volume musique", "Musiklautstärke", "オンガクボリューム"),
@@ -595,6 +633,8 @@ static const char *psp_opt_label(int row) {
     if (row == ROW_AUDRESET) return LT(sTrLabel[OPT_RESET]);
     if (row == ROW_CONTROLS) return LT(sTrPage[2]);
     if (row == ROW_TVPAGE) return LT(sTrPage[3]);
+    if (row == ROW_GAMEPLAY) return LT(sTrPage[4]);
+    if (row == ROW_GPRESET) return LT(sTrLabel[OPT_RESET]);
     if (row == ROW_TVRESET) return LT(sTrTvReset);
     if (row == ROW_DEAD) return LT(sTrDead);
     if (row == ROW_CTRLRESET) return LT(sTrLabel[OPT_RESET]);
@@ -604,7 +644,8 @@ static const char *psp_opt_label(int row) {
 /* single-line rows (page entries and "Reset"): the text is centered in the box, with no value line */
 static int psp_opt_is_action(int row) {
     return row == OPT_RESET || row == ROW_VIDEO || row == ROW_AUDIO || row == ROW_CONTROLS || row == ROW_TVPAGE || row == ROW_TVRESET || row == ROW_CTRLRESET || row == ROW_AUDRESET
-        || row == ROW_NETPAGE || row == ROW_NETHOST || row == ROW_NETJOIN || row == ROW_NETLEAVE || row == ROW_NETRULES || row == ROW_EXITTITLE;
+        || row == ROW_NETPAGE || row == ROW_NETHOST || row == ROW_NETJOIN || row == ROW_NETLEAVE || row == ROW_NETRULES || row == ROW_EXITTITLE
+        || row == ROW_GAMEPLAY || row == ROW_GPRESET;
 }
 
 /* can the "TV Output" row be used? (module loaded + slim PSP; the cable is not required). Queried now and then, not every frame. */
@@ -649,6 +690,23 @@ static const char *psp_opt_value_text(int row) {
         case OPT_FARDIST: return sFarTxt[sVal[row]];
         case OPT_CULLOBJ: return LT(sTrCull[sVal[row]]);
         case OPT_TEXPACK: return sVal[row] == 0 ? LT(sTrOnOff[0]) : psp_opt_texpacks()[sVal[row]];
+        case OPT_GP_STAR: case OPT_GP_PAUSE: case OPT_GP_INTRO: case OPT_GP_EXIT: case OPT_GP_CAP: case OPT_GP_HUD43:
+#if PSP_NETPLAY
+            if (row != OPT_GP_HUD43 && psp_opt_room_rules()) {
+                /* grey row: show what is in force in the room, not the choice kept for later */
+                int k, v;
+                switch (row) {
+                    case OPT_GP_STAR: k = PSP_NP_SET_STAR; break;
+                    case OPT_GP_PAUSE: k = PSP_NP_SET_PAUSEANY; break;
+                    case OPT_GP_INTRO: k = PSP_NP_SET_SKIPINTRO; break;
+                    case OPT_GP_EXIT: return LT(sTrOnOff[psp_netplay_state() == PSP_NP_CONNECTED]); /* (with someone in the room the course can always be left) */
+                    default: return LT(sTrOnOff[0]);
+                }
+                v = psp_np_room_setting(k);
+                return LT(sTrHsVal[k][(v >= 0 && v < sHsCount[k]) ? v : 0]);
+            }
+#endif
+            return LT(sTrOnOff[sVal[row]]);
         case OPT_TVASPECT: return sTvAspTxt[sVal[row]];
         case OPT_TVAREA:
         case OPT_TVAREAY: return sTvAreaTxt[sVal[row]];
@@ -727,6 +785,7 @@ static int psp_opt_row_grey(int row) {
 #endif
     if (row == ROW_NETHOST || row == ROW_NETJOIN || row == ROW_NETLEAVE) return psp_opt_net_grey(row);
     if (row == OPT_FPSCAP && psp_netplay_state() == PSP_NP_CONNECTED) return 1; /* held at 30 while online */
+    if (OPT_IS_GP(row) && row != OPT_GP_HUD43 && psp_opt_room_rules()) return 1; /* in a room its rules decide (the choice is kept for later) */
     return (row == OPT_TVOUT && (!psp_opt_tv_ready() || (sVal[OPT_TVOUT] == 0 && sNoCable))) || (row == ROW_TVPAGE && !sTvAcc) || psp_opt_tv_row_off(row);
 }
 
@@ -749,7 +808,7 @@ static int psp_opt_char_next(int cur, int dir) {
 }
 
 static int psp_opt_can_dec(int row) {
-    if (psp_opt_tv_row_off(row) || (row == OPT_FPSCAP && psp_netplay_state() == PSP_NP_CONNECTED)) return 0;
+    if ((OPT_IS_GP(row) && psp_opt_row_grey(row)) || psp_opt_tv_row_off(row) || (row == OPT_FPSCAP && psp_netplay_state() == PSP_NP_CONNECTED)) return 0;
     if (row == ROW_DEAD) return configDeadzone > 0;
     if (row == ROW_MUSIC) return sMusic > 0;
     if (row == ROW_SFX) return sSfx > 0;
@@ -759,7 +818,7 @@ static int psp_opt_can_dec(int row) {
     return row < OPT_RESET && sVal[row] > 0;
 }
 static int psp_opt_can_inc(int row) {
-    if (psp_opt_tv_row_off(row) || (row == OPT_FPSCAP && psp_netplay_state() == PSP_NP_CONNECTED)) return 0;
+    if ((OPT_IS_GP(row) && psp_opt_row_grey(row)) || psp_opt_tv_row_off(row) || (row == OPT_FPSCAP && psp_netplay_state() == PSP_NP_CONNECTED)) return 0;
     if (row == ROW_DEAD) return configDeadzone < DEAD_MAX;
     if (row == ROW_MUSIC) return sMusic < 100;
     if (row == ROW_SFX) return sSfx < 100;
@@ -863,7 +922,7 @@ static int psp_opt_is_tv_row(int row) {
 static void psp_opt_reset(void) {
     int i;
     for (i = 0; i < OPT_RESET; i++) {
-        if (!psp_opt_is_tv_row(i) && i != OPT_NETCHAR) { /* (the character is not a graphics setting) */
+        if (!psp_opt_is_tv_row(i) && i != OPT_NETCHAR && !OPT_IS_GP(i)) { /* (the character and the Gameplay page are not graphics settings) */
             sVal[i] = sDef[i];
         }
     }
@@ -880,6 +939,15 @@ static void psp_opt_reset_tv(void) {
     gPspOptChanges++;
     psp_opt_apply();
     gfx_scegu_tv_refresh(); /* with the TV on, the buffers are rebuilt with the default format and area */
+}
+
+static void psp_opt_reset_gameplay(void) {
+    int i;
+    for (i = OPT_GP_STAR; i <= OPT_GP_HUD43; i++) {
+        sVal[i] = sDef[i];
+    }
+    gPspOptChanges++;
+    psp_opt_apply();
 }
 
 static void psp_opt_reset_controls(void) {
@@ -925,7 +993,8 @@ static int sSawNew; /* the file had at least one setting of the new format (if n
 
 
 static const char *const sRowKey[OPT_COUNT] = {
-    "fps_limit", "frame_pacing", "fps_counter", "show_sound_cpu", "object_distance", "far_distance", "object_culling", "tv_output", "tv_aspect", "tv_width", "tv_height", "tv_shift_y", "online_character", "texture_pack", NULL,
+    "fps_limit", "frame_pacing", "fps_counter", "show_sound_cpu", "object_distance", "far_distance", "object_culling", "tv_output", "tv_aspect", "tv_width", "tv_height", "tv_shift_y", "online_character", "texture_pack",
+    "stay_in_level_after_star", "pause_anywhere", "skip_intro", "exit_course_anytime", "keep_cap", "hud_4_3", NULL,
 };
 static const char *const sBindKey[NUM_BINDS] = {
     "a_button", "b_button", "start", "l_trigger", "r_trigger", "z_trigger", "c_up", "c_down", "c_left", "c_right",
@@ -955,6 +1024,7 @@ static const char *const *psp_opt_texts(int row) {
         case OPT_TVAREAY: return sTvAreaTxt;
         case OPT_TVSHIFT: return sTvShiftTxt;
         case OPT_NETCHAR: return sCharTxt;
+        case OPT_GP_STAR: case OPT_GP_PAUSE: case OPT_GP_INTRO: case OPT_GP_EXIT: case OPT_GP_CAP: case OPT_GP_HUD43: return sOnOffTxt;
         default: return NULL;
     }
 }
@@ -1018,6 +1088,7 @@ static int psp_opt_parse_mask(char *v, unsigned int *out) {
 }
 
 /* a file line: "name = value  # comment" (also "name value", like the old file); [sections] and comments are skipped */
+static int sCfgGameplay; /* reading the [Gameplay] section: its keys share names with the room rules in [Multiplayer] (skip_intro, pause_anywhere) */
 static void psp_cfg_line(char *line) {
     char *c = strchr(line, '#');
     char *key, *val, *eq;
@@ -1025,7 +1096,11 @@ static void psp_cfg_line(char *line) {
 
     if (c != NULL) *c = '\0';
     line = psp_trim(line);
-    if (line[0] == '\0' || line[0] == '[') {
+    if (line[0] == '[') {
+        sCfgGameplay = psp_ci_eq(line, "[gameplay]");
+        return;
+    }
+    if (line[0] == '\0') {
         return;
     }
     eq = strchr(line, '=');
@@ -1052,6 +1127,9 @@ static void psp_cfg_line(char *line) {
         return;
     }
     for (i = 0; i < OPT_RESET; i++) {
+        if (OPT_IS_GP(i) != sCfgGameplay) {
+            continue; /* (the Gameplay keys are only read inside [Gameplay], the rest only outside it) */
+        }
         if (strcmp(key, sRowKey[i]) == 0) {
             const char *const *t = psp_opt_texts(i);
             for (v = 0; v < sCount[i]; v++) {
@@ -1159,6 +1237,12 @@ void psp_options_save_file(const char *filename) {
         "-60 to 60 (moves the picture vertically inside the TV frame, in lines of the 480-line signal; positive = down, negative = up; it needs room, so lower TV Height first)",
         "Mario, Luigi, Blue Toad, Yellow Toad, Waluigi or Wario (who you play as in a Multiplayer room)",
         "Off or the name of a folder inside texpacks, next to the EBOOT (a texture pack for the PC ports: its PNGs, as downloaded)",
+        "Off or On (after a star you dance and stay in the level; Bowser's levels always end)",
+        "Off or On (START also pauses in the air, through doors and in first person)",
+        "Off or On (no Lakitu opening and no Bowser message when a new file starts)",
+        "Off or On (Exit Course on the pause screen at any moment, not only standing still)",
+        "Off or On (Klepto, Ukiki and the wind don't take Mario's cap)",
+        "Off or On (the HUD in its original 4:3 place instead of at the edges of the wide screen)",
         NULL,
     };
     static const char *const sBindComment[NUM_BINDS] = {
@@ -1191,6 +1275,14 @@ void psp_options_save_file(const char *filename) {
             continue; /* multiplayer is not built in: its setting is not written (an old line in the file is simply ignored) */
         }
 #endif
+        if (OPT_IS_GP(i)) {
+            continue; /* (its own section, below) */
+        }
+        psp_cfg_put(f, sRowKey[i], psp_opt_texts(i)[sVal[i]], sComment[i]);
+    }
+    fprintf(f, "\n[Gameplay]\n"
+               "# All Off is the original game. In a Multiplayer room the room's rules decide instead.\n");
+    for (i = OPT_GP_STAR; i <= OPT_GP_HUD43; i++) {
         psp_cfg_put(f, sRowKey[i], psp_opt_texts(i)[sVal[i]], sComment[i]);
     }
     fprintf(f, "\n[Audio]\n");
@@ -1266,6 +1358,7 @@ void psp_options_load_file(const char *filename) {
     }
     sInit = 1;
     sSawNew = 0;
+    sCfgGameplay = 0;
     fs_resolve_path(path, sizeof(path), sCfgName);
     f = fopen(path, "r");
     if (f == NULL && strcmp(path, sCfgName) != 0) {
@@ -1577,6 +1670,7 @@ static const u8 *psp_opt_page_rows(int *n) {
         case PG_AUDIO: *n = (int) sizeof(sPgAudio); return sPgAudio;
         case PG_CTRL: *n = (int) sizeof(sPgCtrl); return sPgCtrl;
         case PG_TV: *n = (int) sizeof(sPgTv); return sPgTv;
+        case PG_GAMEPLAY: *n = (int) sizeof(sPgGameplay); return sPgGameplay;
         case PG_NET: *n = (int) sizeof(sPgNet); return sPgNet;
 #if PSP_NETPLAY
         case PG_RULES: *n = (int) sizeof(sPgRules); return sPgRules;
@@ -2439,6 +2533,8 @@ int psp_options_pause_frame(int can_open) {
                 psp_opt_enter_page(PG_VIDEO, psp_opt_row_index(sPgVideo, (int) sizeof(sPgVideo), ROW_TVPAGE)); /* from the TV page it goes back to Graphics, on the TV row */
             } else if (sPage == PG_NET) {
                 psp_opt_enter_page(PG_MAIN, psp_opt_row_index(sPgMain, (int) sizeof(sPgMain), ROW_NETPAGE));
+            } else if (sPage == PG_GAMEPLAY) {
+                psp_opt_enter_page(PG_MAIN, psp_opt_row_index(sPgMain, (int) sizeof(sPgMain), ROW_GAMEPLAY)); /* (the same place in both main lists) */
 #if PSP_NETPLAY
             } else if (sPage == PG_RULES) {
                 psp_opt_enter_page(PG_NET, psp_opt_row_index(sPgNet, (int) sizeof(sPgNet), ROW_NETRULES));
@@ -2485,6 +2581,11 @@ int psp_options_pause_frame(int can_open) {
                 psp_opt_enter_page(PG_AUDIO, 0);
             } else if (row == ROW_CONTROLS) {
                 psp_opt_enter_page(PG_CTRL, 0);
+            } else if (row == ROW_GAMEPLAY) {
+                psp_opt_enter_page(PG_GAMEPLAY, 0);
+            } else if (row == ROW_GPRESET) {
+                psp_opt_reset_gameplay();
+                play_sound(SOUND_MENU_CHANGE_SELECT, gDefaultSoundArgs);
             } else if (row == ROW_TVPAGE) {
                 if (psp_opt_tv_access_now()) {
                     sTvAcc = 1;

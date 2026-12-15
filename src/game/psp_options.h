@@ -78,4 +78,23 @@ static inline int psp_obj_near_lo(float dist, float base, int n) {
 #define psp_obj_near_lo(dist, base, n) ((dist) < (base))
 #endif
 
+
+/* Gameplay page (sm64ex / SM64 Plus style extras; all Off by default, so the game stays vanilla). Each one costs 0 KB and no CPU.
+ * psp_opt_gp(which) is the value in force: in a multiplayer room (also while it is starting) the room's rules decide instead, so
+ * both consoles always play by the same rules: Stay in Level, Pause Anywhere and Skip Intro come from the host's rules, and
+ * Exit Course Anytime and Keep Cap are the original game (0). Only the 4:3 HUD, which nobody else sees, is always this player's. */
+enum {
+    PSP_GP_STAR,      /* 0 the star ends the level (original), 1 stay in the level (in a room: the On Star Collection rule, 0 / 1 / 2) */
+    PSP_GP_PAUSEANY,  /* START also pauses in the air, through doors and in first person (sm64coopdx's Pause Anywhere) */
+    PSP_GP_SKIPINTRO, /* no Lakitu opening and no Bowser message on a new file */
+    PSP_GP_EXITANY,   /* "Exit Course" on the pause screen at any moment, not only standing still (SM64 Plus's Leave Any Time) */
+    PSP_GP_KEEPCAP,   /* Klepto, Ukiki and the wind do not take the cap */
+    PSP_GP_HUD43      /* the HUD in the original 4:3 positions instead of at the edges of the 16:9 screen */
+};
+#ifdef TARGET_PSP
+int psp_opt_gp(int which);
+#else
+#define psp_opt_gp(which) 0
+#endif
+
 #endif

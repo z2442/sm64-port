@@ -25,6 +25,7 @@
 #include "thread6.h"
 #ifdef TARGET_PSP
 #include "pc/psp_netplay.h"
+#include "psp_options.h"
 #include "object_list_processor.h"
 #include "mario_actions_automatic.h"
 #endif
@@ -357,6 +358,9 @@ u32 does_mario_have_hat(struct MarioState *m) {
 void mario_blow_off_cap(struct MarioState *m, f32 capSpeed) {
     struct Object *capObject;
 
+    if (psp_opt_gp(PSP_GP_KEEPCAP)) {
+        return; /* Gameplay page: Keep Cap (the wind does not blow it off; always the original in a room) */
+    }
     if (does_mario_have_hat(m)) {
         save_file_set_cap_pos(m->pos[0], m->pos[1], m->pos[2]);
 
@@ -378,6 +382,9 @@ void mario_blow_off_cap(struct MarioState *m, f32 capSpeed) {
 u32 mario_lose_cap_to_enemy(u32 arg) {
     u32 wasWearingCap = FALSE;
 
+    if (psp_opt_gp(PSP_GP_KEEPCAP)) {
+        return FALSE; /* Gameplay page: Keep Cap (Klepto and Ukiki can't take it; always the original in a room) */
+    }
     if (does_mario_have_hat(gMarioState)) {
         save_file_set_flags(arg == 1 ? SAVE_FLAG_CAP_ON_KLEPTO : SAVE_FLAG_CAP_ON_UKIKI);
         gMarioState->flags &= ~(MARIO_NORMAL_CAP | MARIO_CAP_ON_HEAD);
@@ -840,11 +847,11 @@ u32 interact_star_or_key(struct MarioState *m, UNUSED u32 interactType, struct O
     u32 starGrabAction = ACT_STAR_DANCE_EXIT;
     u32 noExit = (o->oInteractionSubtype & INT_SUBTYPE_NO_EXIT) != 0;
     u32 grandStar = (o->oInteractionSubtype & INT_SUBTYPE_GRAND_STAR) != 0;
-#if defined(TARGET_PSP) && PSP_NETPLAY
+#if defined(TARGET_PSP)
     /* the room's On Star Collection rule (sm64coopdx's stayInLevelAfterStar): Stay in Level makes every star a "no exit" one, Non-Stop also skips the dance.
-     * Not in Bowser's levels (their keys and the Grand Star always end the level), and only in a room. */
-    const int starRule = (psp_netplay_in_room() && gCurrLevelNum != LEVEL_BOWSER_1 && gCurrLevelNum != LEVEL_BOWSER_2 && gCurrLevelNum != LEVEL_BOWSER_3)
-                             ? psp_np_room_setting(PSP_NP_SET_STAR) : 0;
+     * Outside a room, the Gameplay page's Stay in Level After Star (Off = the original). Not in Bowser's levels (their keys and the Grand Star always end the level). */
+    const int starRule = (gCurrLevelNum != LEVEL_BOWSER_1 && gCurrLevelNum != LEVEL_BOWSER_2 && gCurrLevelNum != LEVEL_BOWSER_3)
+                             ? psp_opt_gp(PSP_GP_STAR) : 0;
     if (starRule != 0) {
         noExit = TRUE;
     }

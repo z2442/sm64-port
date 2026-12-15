@@ -1,6 +1,7 @@
 #include <ultra64.h>
 #include "pc/psp_lprof.h"
 #include "pc/psp_netplay.h"
+#include "psp_options.h"
 #include "mario_actions_automatic.h"
 
 #include "sm64.h"
@@ -305,9 +306,9 @@ u32 pressed_pause(void) {
     u32 val4 = get_dialog_id() >= 0;
     u32 intangible = (gMarioState->action & ACT_FLAG_INTANGIBLE) != 0;
 
-    if (psp_np_room_setting(PSP_NP_SET_PAUSEANY)) {
-        /* Netplay, the room's "Pause Anywhere" rule (sm64coopdx): also while intangible (doors, warps, cutscenes) and during a
-         * transition; never with a dialog open or a warp on its way. Outside a room it reads 0. */
+    if (psp_opt_gp(PSP_GP_PAUSEANY)) {
+        /* "Pause Anywhere" (sm64coopdx): also while intangible (doors, warps, cutscenes) and during a transition; never with a dialog
+         * open or a warp on its way. In a room it is the room's rule; outside one, the Gameplay page's (Off = the original). */
         return !val4 && sDelayedWarpOp == WARP_OP_NONE && (gPlayer1Controller->buttonPressed & START_BUTTON);
     }
     if (!intangible && !val4 && !gWarpTransition.isActive && sDelayedWarpOp == WARP_OP_NONE
@@ -1432,7 +1433,7 @@ s32 init_level(void) {
                 if (gMarioState->action != ACT_UNINITIALIZED) {
                     /* in a WLAN room the host's Skip Intro Cutscene rule decides whether Lakitu's opening plays on a file that is still empty
                      * (sm64coopdx's skipIntro) */
-                    if (save_file_exists(gCurrSaveFileNum - 1) || psp_np_room_setting(PSP_NP_SET_SKIPINTRO) /* (0 outside a room) */) {
+                    if (save_file_exists(gCurrSaveFileNum - 1) || psp_opt_gp(PSP_GP_SKIPINTRO) /* (the room's rule, or the Gameplay page's) */) {
                         set_mario_action(gMarioState, ACT_IDLE, 0);
                     } else {
                         set_mario_action(gMarioState, ACT_INTRO_CUTSCENE, 0);
@@ -1506,9 +1507,9 @@ s32 lvl_init_from_save_file(UNUSED s16 arg0, s32 levelNum) {
 #endif
     sWarpDest.type = WARP_TYPE_NOT_WARPING;
     sDelayedWarpOp = WARP_OP_NONE;
-    /* Netplay: with the room's "skip intro" rule there is no Lakitu on the bridge and no Bowser message the first time you go
-     * into the castle either (like sm64coopdx). Outside a room the setting reads 0, so it is the original. */
-    gShouldNotPlayCastleMusic = !save_file_exists(gCurrSaveFileNum - 1) && !psp_np_room_setting(PSP_NP_SET_SKIPINTRO);
+    /* Skip Intro (the room's rule in a WLAN room, the Gameplay page's alone): no Lakitu on the bridge and no Bowser message the first
+     * time you go into the castle either (like sm64coopdx). Off is the original. */
+    gShouldNotPlayCastleMusic = !save_file_exists(gCurrSaveFileNum - 1) && !psp_opt_gp(PSP_GP_SKIPINTRO);
 
     gCurrLevelNum = levelNum;
     gCurrCourseNum = COURSE_NONE;

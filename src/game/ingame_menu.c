@@ -2966,8 +2966,9 @@ s16 render_pause_courses_and_castle(void) {
             psp_options_sound_info(); /* also on the levels' pause */
 #endif
 
-            /* in a WLAN room the course can be left from the pause menu at any moment, as in sm64coopdx (pauseExitAnywhere) */
-            if ((gMarioStates[0].action & ACT_FLAG_PAUSE_EXIT) || psp_netplay_state() == PSP_NP_CONNECTED) {
+            /* in a WLAN room the course can be left from the pause menu at any moment, as in sm64coopdx (pauseExitAnywhere);
+             * alone, with the Gameplay page's Exit Course Anytime (SM64 Plus's Leave Any Time) */
+            if ((gMarioStates[0].action & ACT_FLAG_PAUSE_EXIT) || psp_netplay_state() == PSP_NP_CONNECTED || psp_opt_gp(PSP_GP_EXITANY)) {
                 render_pause_course_options(99, 93, &gDialogLineNum, 15);
             }
 
