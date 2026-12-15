@@ -207,6 +207,7 @@ static int psp_power_callback(UNUSED int unknown, int flags, UNUSED void *common
              * 1) the ME (it must not be left running our loop); 2) the video (GE drained, TV back to the console screen); 3) the WLAN room (up to ~3 s,
              * but only if there is one). */
             psp_plog_suspending();
+            psp_texpack_power_event(1); /* (only a flag: no new texture pack read is started) */
             psp_me_power_event(1);
             psp_plog("  ME stopped for the sleep");
         }

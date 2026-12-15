@@ -38,6 +38,8 @@ void texman_clear(void);
 int gfx_vram_space_available(void);
 /* Bytes still free in the texture store (what one more texture can take, alignment included). */
 unsigned int texman_space_left(void);
+/* Texture slots still free (texman_create). */
+unsigned int texman_slots_left(void);
 /* The size a texture really has in the store once gfx_scegu_upload_texture has made it a power of two each way (and shrunk it to
  * its 256x256 scratch buffer if it would not fit there), in bytes. gfx_pc.c uses it to make room BEFORE the upload. */
 unsigned int texman_upload_bytes(int width, int height, unsigned int type);

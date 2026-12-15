@@ -132,6 +132,9 @@ struct TextureHashmapNode {
                          * tile's mirrors with the baked ones, and a texture too big to bake its mirrors into never matched: it was uploaded
                          * again (into new texture memory) every time it was used. */
     uint8_t pack_shift_s, pack_shift_t; /* texture pack: the replacement is 1 << shift times the original's size (0: the original) */
+    uint8_t pack_pending; /* texture pack: the original is drawn until the replacement, read in the background, is ready */
+    uint16_t pack_name;   /* (which one: psp_texpack_waiting) */
+    unsigned int pack_gen; /* psp_texpack_generation() when it was last checked */
 #endif
     bool linear_filter;
 } __attribute__((packed, aligned(4)));
@@ -358,6 +361,8 @@ static const uint8_t *gfx_prepare_psp_texture_for_upload(const uint8_t *src, uin
 static void gfx_psp_make_texture_room(int tile, uint32_t bytes);
 extern unsigned int texman_upload_bytes(int width, int height, unsigned int type);
 extern unsigned int texman_space_left(void);
+extern unsigned int texman_slots_left(void);
+#include "psp_texpack.h"
 
 static void gfx_upload_texture(int tile, const uint8_t *buf, uint32_t width, uint32_t height, unsigned int type) {
     const bool mirror_s = (rdp.texture_tile.cms & G_TX_MIRROR) != 0;
@@ -1170,6 +1175,19 @@ static bool gfx_texture_cache_lookup(int tile, struct TextureHashmapNode **n, co
             && (*node)->mirror_req == mirror_req
 #endif
         ) {
+#if defined(TARGET_PSP)
+            if ((*node)->pack_pending && (*node)->pack_gen != psp_texpack_generation()) {
+                (*node)->pack_gen = psp_texpack_generation();
+                if (!psp_texpack_waiting((*node)->pack_name)) {
+                    /* its replacement is ready (or will not come): this node, which has the original, is dropped, and the texture
+                     * is made again below as on a miss, now from the pack (the GE may still be drawing the original this frame,
+                     * so it gets a new node and texture slot instead of being overwritten) */
+                    (*node)->texture_addr = (const uint8_t *) 1; /* matches no texture */
+                    node = &(*node)->next;
+                    continue;
+                }
+            }
+#endif
             gfx_rapi->select_texture(tile, (*node)->texture_id);
             gfx_rapi->set_sampler_parameters(tile, (*node)->linear_filter, (*node)->cms, (*node)->cmt);
             *n = *node;
@@ -1190,7 +1208,11 @@ static bool gfx_texture_cache_lookup(int tile, struct TextureHashmapNode **n, co
         node = &gfx_texture_cache.hashmap[hash];
         //puts("Clearing texture cache");
     }
-    if (gfx_texture_cache.pool_pos == sizeof(gfx_texture_cache.pool) / sizeof(struct TextureHashmapNode)) {
+    if (gfx_texture_cache.pool_pos == sizeof(gfx_texture_cache.pool) / sizeof(struct TextureHashmapNode)
+#if defined(TARGET_PSP)
+        || texman_slots_left() == 0 /* (a texture pack's swaps take a slot each, beyond one per node) */
+#endif
+        ) {
         // Pool is full. We just invalidate everything and start over.
 #if defined(TARGET_PSP)
         /* The cache nodes are all dropped, so the texture store must restart together with them: otherwise every node created from now on
@@ -1223,6 +1245,7 @@ static bool gfx_texture_cache_lookup(int tile, struct TextureHashmapNode **n, co
     (*node)->mirror_req = mirror_req;
     (*node)->pack_shift_s = 0;
     (*node)->pack_shift_t = 0;
+    (*node)->pack_pending = 0;
 #endif
     (*node)->next = NULL;
     (*node)->texture_addr = orig_addr;
@@ -1524,6 +1547,7 @@ static bool psp_import_texture_from_pack(int tile, uint8_t siz) {
     const uint8_t *buf;
     uint32_t w, h, ow, oh, line = rdp.texture_tile.line_size_bytes, sx = 0, sy = 0;
     unsigned int type;
+    int r, name = -1;
     if (line == 0) {
         return false;
     }
@@ -1534,7 +1558,16 @@ static bool psp_import_texture_from_pack(int tile, uint8_t siz) {
         case G_IM_SIZ_16b: ow = line / 2; oh = rdp.loaded_texture[tile].size_bytes / line; break;
         default: ow = line / 2; oh = (rdp.loaded_texture[tile].size_bytes / 2) / line; break;
     }
-    if (!psp_texpack_get(rdp.loaded_texture[tile].addr, rdp.loaded_texture[tile].size_bytes, ow, oh, &buf, &w, &h, &type)) {
+    r = psp_texpack_get(rdp.loaded_texture[tile].addr, rdp.loaded_texture[tile].size_bytes, ow, oh, &buf, &w, &h, &type, &name);
+    if (r == PSP_TEXPACK_PENDING) {
+        /* not read yet: the original is made now, and this node is made again with the replacement once it is ready
+         * (gfx_texture_cache_lookup), instead of waiting here for the Memory Stick */
+        rendering_state.textures[tile]->pack_pending = 1;
+        rendering_state.textures[tile]->pack_name = (uint16_t) name;
+        rendering_state.textures[tile]->pack_gen = psp_texpack_generation();
+        return false;
+    }
+    if (r != PSP_TEXPACK_READY) {
         return false;
     }
     while ((ow << sx) < w && sx < 4) sx++;

@@ -146,6 +146,11 @@ unsigned int texman_space_left(void) {
     return psp_tex_buffer_max > psp_tex_buffer ? (unsigned int) ((char *) psp_tex_buffer_max - (char *) psp_tex_buffer) : 0;
 }
 
+unsigned int texman_slots_left(void) {
+    const int n = (int) (sizeof(textures) / sizeof(textures[0])) - 1 - (int) psp_tex_number; /* (texman_create uses up to the last slot) */
+    return n > 0 ? (unsigned int) n : 0;
+}
+
 static unsigned int next_pow2(unsigned int v) {
     v--;
     v |= v >> 1;
