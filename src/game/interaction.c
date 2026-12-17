@@ -543,6 +543,15 @@ void bounce_off_object(struct MarioState *m, struct Object *o, f32 velY) {
     play_sound(SOUND_ACTION_BOUNCE_OFF_OBJECT, m->marioObj->header.gfx.cameraToObject);
 }
 
+/* Enemy Bouncing (Gameplay page; an idea from SM64 Plus by MorsGames, written for this port): holding A when Mario lands on an enemy bounces him
+ * as high as a double jump (52) instead of the original 30. Only this console's Mario and only outside a room (psp_opt_gp gives 0 there). */
+static f32 psp_stomp_bounce_vel(struct MarioState *m) {
+    if (m == gMarioState && (m->controller->buttonDown & A_BUTTON) && psp_opt_gp(PSP_GP_BOUNCE)) {
+        return 52.0f;
+    }
+    return 30.0f;
+}
+
 void hit_object_from_below(struct MarioState *m, UNUSED struct Object *o) {
     m->vel[1] = 0.0f;
     set_camera_shake_from_hit(SHAKE_HIT_FROM_BELOW);
@@ -1443,7 +1452,7 @@ u32 interact_hit_from_below(struct MarioState *m, UNUSED u32 interactType, struc
 #endif
                 return drop_and_set_mario_action(m, ACT_TWIRLING, 0);
             } else {
-                bounce_off_object(m, o, 30.0f);
+                bounce_off_object(m, o, psp_stomp_bounce_vel(m));
             }
         }
     } else if (take_damage_and_knock_back(m, o)) {
@@ -1480,7 +1489,7 @@ u32 interact_bounce_top(struct MarioState *m, UNUSED u32 interactType, struct Ob
 #endif
                 return drop_and_set_mario_action(m, ACT_TWIRLING, 0);
             } else {
-                bounce_off_object(m, o, 30.0f);
+                bounce_off_object(m, o, psp_stomp_bounce_vel(m));
             }
         }
     } else if (take_damage_and_knock_back(m, o)) {
@@ -1531,7 +1540,7 @@ u32 interact_breakable(struct MarioState *m, UNUSED u32 interactType, struct Obj
 
         switch (interaction) {
             case INT_HIT_FROM_ABOVE:
-                bounce_off_object(m, o, 30.0f); //! Not in the 0x8F mask
+                bounce_off_object(m, o, psp_stomp_bounce_vel(m)); //! Not in the 0x8F mask
                 break;
 
             case INT_HIT_FROM_BELOW:

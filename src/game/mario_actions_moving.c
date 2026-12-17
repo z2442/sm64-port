@@ -444,6 +444,7 @@ void update_walking_speed(struct MarioState *m) {
     }
 
     targetSpeed = m->intendedMag < maxTargetSpeed ? m->intendedMag : maxTargetSpeed;
+    targetSpeed *= psp_moveset_run_scale(m); /* (Character Movesets: 1 for Mario and with the option off) */
 
     if (m->quicksandDepth > 10.0f) {
         targetSpeed *= 6.25 / m->quicksandDepth;

@@ -147,7 +147,9 @@ static void gfx_psp_main_loop(void (*run_one_game_iter)(void)) {
 }
 
 static void gfx_psp_get_dimensions(uint32_t *width, uint32_t *height) {
-    extern int gPspGameW; /* gfx_scegu.c: 480 (or 362 with the TV in 4:3) */
+    extern int gPspGameW; /* gfx_scegu.c: 480 (or 362 with the TV in 4:3 or Screen Aspect 4:3) */
+    extern void gfx_scegu_game_dims_refresh(void);
+    gfx_scegu_game_dims_refresh();
     *width = (uint32_t) gPspGameW;
     *height = SCR_HEIGHT;
 }

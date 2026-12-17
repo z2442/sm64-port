@@ -29,6 +29,9 @@
 #include "paintings.h"
 #include "engine/graph_node.h"
 #include "level_table.h"
+#ifdef TARGET_PSP
+#include "psp_options.h"
+#endif
 
 #define CBUTTON_MASK (U_CBUTTONS | D_CBUTTONS | L_CBUTTONS | R_CBUTTONS)
 
@@ -948,6 +951,55 @@ s32 update_8_directions_camera(struct Camera *c, Vec3f focus, Vec3f pos) {
     return camYaw;
 }
 
+#ifdef TARGET_PSP
+/* Center Camera and Smooth C-Camera (Controls page; ideas from SM64 Plus by MorsGames, written for this port). Both only turn Lakitu's own camera
+ * (sModeOffsetYaw, as C-Left / C-Right do), so Mario, the level and a Multiplayer room see nothing of them. */
+static u8 sPspCamCenter; /* Center Camera: the N64's L was pressed in the radial camera, which turns behind Mario until it gets there */
+static s8 sPspCamHold;   /* Smooth C-Camera: 1 C-Right held, -1 C-Left held, 0 none (set by radial_camera_input each frame) */
+
+/* The radial camera's turn when one of the two is at work; returns 1 then (the original turns and the follow below are skipped for that frame). */
+static s32 psp_cam_manual_move(struct Camera *c, f32 areaDistX, f32 areaDistZ, s32 avoidStatus, s16 avoidYaw) {
+    const s16 hold = sPspCamHold;
+    sPspCamHold = 0;
+    if (c->mode != CAMERA_MODE_RADIAL) {
+        sPspCamCenter = 0;
+        return 0;
+    }
+    if (sPspCamCenter) {
+        /* behind Mario: the yaw from Mario to Lakitu is his facing + 180 degrees, as far as the radial camera's own limit allows */
+        s16 target = sMarioCamState->faceAngle[1] + DEGREES(180) - atan2s(areaDistZ, areaDistX);
+        if (target > DEGREES(105)) {
+            target = DEGREES(105);
+        }
+        if (target < DEGREES(-105)) {
+            target = DEGREES(-105);
+        }
+        gCameraMovementFlags &= ~(CAM_MOVE_ROTATE | CAM_MOVE_ENTERED_ROTATE_SURFACE);
+        s2ndRotateFlags &= ~(CAM_MOVE_ROTATE_RIGHT | CAM_MOVE_ROTATE_LEFT);
+        if (camera_approach_s16_symmetric_bool(&sModeOffsetYaw, target, 0x800) == 0) {
+            sPspCamCenter = 0;
+        }
+        return 1;
+    }
+    if (hold != 0) {
+        s32 yaw = sModeOffsetYaw + hold * 0x200;
+        if (yaw > DEGREES(105)) {
+            yaw = DEGREES(105);
+        }
+        if (yaw < DEGREES(-105)) {
+            yaw = DEGREES(-105);
+        }
+        sModeOffsetYaw = (s16) yaw;
+        /* it does not turn into a wall that hides Mario, as the original C-Left / C-Right turns don't (see below) */
+        if (avoidStatus == 3 && ((hold > 0 && avoidYaw + 0x10 < sModeOffsetYaw) || (hold < 0 && avoidYaw - 0x10 > sModeOffsetYaw))) {
+            sModeOffsetYaw = avoidYaw;
+        }
+        return 1;
+    }
+    return 0;
+}
+#endif
+
 /**
  * Moves the camera for the radial and outward radial camera modes.
  *
@@ -964,6 +1016,7 @@ void radial_camera_move(struct Camera *c) {
     f32 areaDistX = sMarioCamState->pos[0] - c->areaCenX;
     f32 areaDistZ = sMarioCamState->pos[2] - c->areaCenZ;
     UNUSED s32 filler;
+    s32 pspManual = 0;
 
     // How much the camera's yaw changed
     s16 yawOffset = calculate_yaw(sMarioCamState->pos, c->pos) - atan2s(areaDistZ, areaDistX);
@@ -1021,7 +1074,12 @@ void radial_camera_move(struct Camera *c) {
         }
     }
 
-    if (gCameraMovementFlags & CAM_MOVE_RETURN_TO_MIDDLE) {
+#ifdef TARGET_PSP
+    pspManual = psp_cam_manual_move(c, areaDistX, areaDistZ, avoidStatus, avoidYaw);
+#endif
+    if (pspManual) {
+        // (Center Camera / Smooth C-Camera turned it this frame)
+    } else if (gCameraMovementFlags & CAM_MOVE_RETURN_TO_MIDDLE) {
         if (camera_approach_s16_symmetric_bool(&sModeOffsetYaw, 0, rotateSpeed) == 0) {
             gCameraMovementFlags &= ~CAM_MOVE_RETURN_TO_MIDDLE;
         }
@@ -1060,7 +1118,7 @@ void radial_camera_move(struct Camera *c) {
             s2ndRotateFlags &= ~CAM_MOVE_ROTATE_LEFT;
         }
     }
-    if (!(gCameraMovementFlags & CAM_MOVE_ROTATE)) {
+    if (!pspManual && !(gCameraMovementFlags & CAM_MOVE_ROTATE)) {
         // If not rotating, rotate away from walls obscuring Mario from view
         if (avoidStatus == 3) {
             approach_s16_asymptotic_bool(&sModeOffsetYaw, avoidYaw, 10);
@@ -2689,8 +2747,14 @@ void move_mario_head_c_up(UNUSED struct Camera *c) {
     UNUSED s16 pitch = sCUpCameraPitch;
     UNUSED s16 yaw = sModeOffsetYaw;
 
+#ifdef TARGET_PSP
+    /* "Invert Camera X / Y" (Controls page): the stick looks around the other way in the first-person view */
+    sCUpCameraPitch += (s16)(gPlayer1Controller->stickY * (gPspOptCamInvY ? -10.f : 10.f));
+    sModeOffsetYaw -= (s16)(gPlayer1Controller->stickX * (gPspOptCamInvX ? -10.f : 10.f));
+#else
     sCUpCameraPitch += (s16)(gPlayer1Controller->stickY * 10.f);
     sModeOffsetYaw -= (s16)(gPlayer1Controller->stickX * 10.f);
+#endif
 
     // Bound looking up to nearly 80 degrees.
     if (sCUpCameraPitch > 0x38E3) {
@@ -3036,9 +3100,29 @@ void update_lakitu(struct Camera *c) {
  * Gets controller input, checks for cutscenes, handles mode changes, and moves the camera
  */
 static void update_camera_impl(struct Camera *c);
+#ifdef TARGET_PSP
+/* "Invert Camera X" (Controls page, an idea from SM64 Plus by MorsGames, written for this port): while the camera runs, C-Left and C-Right
+ * trade places, so each one turns the camera the other way. Only the camera sees the swap (it is undone right after), so Mario, the menus
+ * and a Multiplayer room get the buttons as they are. Swapping the two bits twice gives them back, even if the camera cleared one of them. */
+static void psp_cam_swap_lr(void) {
+    if (gPspOptCamInvX) {
+        struct Controller *ctl = gPlayer1Controller;
+        const u16 down = ctl->buttonDown, pressed = ctl->buttonPressed;
+        ctl->buttonDown = (down & ~(L_CBUTTONS | R_CBUTTONS)) | ((down & L_CBUTTONS) ? R_CBUTTONS : 0) | ((down & R_CBUTTONS) ? L_CBUTTONS : 0);
+        ctl->buttonPressed = (pressed & ~(L_CBUTTONS | R_CBUTTONS)) | ((pressed & L_CBUTTONS) ? R_CBUTTONS : 0) | ((pressed & R_CBUTTONS) ? L_CBUTTONS : 0);
+    }
+}
+#endif
+
 void update_camera(struct Camera *c) {
     LPROF_BEGIN(lp_cam);
+#ifdef TARGET_PSP
+    psp_cam_swap_lr();
     update_camera_impl(c);
+    psp_cam_swap_lr();
+#else
+    update_camera_impl(c);
+#endif
     LPROF_END(lp_cam, LP_CAM);
 }
 
@@ -4899,11 +4983,52 @@ void play_sound_if_cam_switched_to_lakitu_or_mario(void) {
  */
 s32 radial_camera_input(struct Camera *c, UNUSED f32 unused) {
     s16 dummy;
+    s32 pspSmooth = FALSE;
 #ifdef AVOID_UB
     dummy = 0;
 #endif
 
-    if ((gCameraMovementFlags & CAM_MOVE_ENTERED_ROTATE_SURFACE) || !(gCameraMovementFlags & CAM_MOVE_ROTATE)) {
+#ifdef TARGET_PSP
+    if (c->mode != CAMERA_MODE_RADIAL || (gPlayer1Controller->buttonPressed & (L_CBUTTONS | R_CBUTTONS))) {
+        sPspCamCenter = 0; /* (C-Left / C-Right take over from Center Camera) */
+    }
+    if (gPspOptCamCenter && (gPlayer1Controller->buttonPressed & L_TRIG)) {
+        if (c->mode == CAMERA_MODE_RADIAL) {
+            sPspCamCenter = 1;
+            play_sound_cbutton_side();
+        } else if (c->mode == CAMERA_MODE_8_DIRECTIONS) {
+            /* this camera only has 8 angles: the one nearest to behind Mario */
+            const s16 want = sMarioCamState->faceAngle[1] + DEGREES(180) - s8DirModeBaseYaw;
+            const s32 step = (want >= 0 ? want + 0x1000 : want - 0x1000) / 0x2000;
+            s8DirModeYawOffset = (s16) (step * 0x2000);
+            play_sound_cbutton_side();
+        } else {
+            play_sound_button_change_blocked(); /* (a fixed camera or a level's own: it can't be turned) */
+        }
+    }
+    pspSmooth = gPspOptCamSmooth && c->mode == CAMERA_MODE_RADIAL;
+    sPspCamHold = 0;
+    if (pspSmooth) {
+        const u16 down = gPlayer1Controller->buttonDown;
+        if ((down & R_CBUTTONS) && !(down & L_CBUTTONS)) {
+            sPspCamHold = 1;
+        } else if ((down & L_CBUTTONS) && !(down & R_CBUTTONS)) {
+            sPspCamHold = -1;
+        }
+        if (sPspCamHold != 0 && (gPlayer1Controller->buttonPressed & (L_CBUTTONS | R_CBUTTONS))) {
+            /* the press stops a turn a surface started, as the original C-Left / C-Right do */
+            gCameraMovementFlags &= ~(CAM_MOVE_ROTATE | CAM_MOVE_ENTERED_ROTATE_SURFACE);
+            s2ndRotateFlags &= ~(CAM_MOVE_ROTATE_RIGHT | CAM_MOVE_ROTATE_LEFT);
+            if (sModeOffsetYaw == (sPspCamHold > 0 ? DEGREES(105) : DEGREES(-105))) {
+                play_sound_button_change_blocked();
+            } else {
+                play_sound_cbutton_side();
+            }
+        }
+    }
+#endif
+
+    if (!pspSmooth && ((gCameraMovementFlags & CAM_MOVE_ENTERED_ROTATE_SURFACE) || !(gCameraMovementFlags & CAM_MOVE_ROTATE))) {
 
         // If C-L or C-R are pressed, the camera is rotating
         if (gPlayer1Controller->buttonPressed & (L_CBUTTONS | R_CBUTTONS)) {

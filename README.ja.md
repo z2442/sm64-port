@@ -253,12 +253,12 @@ A、B、R、STARTはゲームのボタンです。メニューは操作設定に
   - **Audio** — Music Volume と Effects Volume(0〜100、100がゲーム本来の音量)、Sound Mode(Stereo、Mono、Headset)、Show Sound CPU。Sound Modeはファイル選択画面と同じ設定です(セーブデータに保存され、どちらで変更しても両方に反映されます)。
   - **TV Output** — ビデオケーブルが必要(PSP-2000 / 3000)。ケーブルがなくてもページは開き、全体がグレー表示(変更不可、ガイド枠なし)で *No cable* と出ます。ケーブルを差し直すと自動でTVに戻ります。TV Outputで **A** を押すと手動で再接続します。
 - **Game Settings** — 4ページ:
-  - **Graphics** — FPS Limit(30 / 60)、Frame Pacing(*Keep FPS* / *Keep Speed*)、Object Distance と Far Distance(100%〜300%)、Object Culling(*Original* / *Vertical*)。
-  - **Gameplay** — 元のルールを変える任意の設定(初期値はすべて *Off*):Stay in Level After Star、Pause Anywhere、Skip Intro Cutscene、Exit Course Anytime、Keep Cap、No Fall Damage、Infinite Lives。ゲームのルールを変える設定なので、**遊ぶ前にファイル選択画面(SELECT)で** 設定します。ポーズ中はグレー表示になり、その旨が表示されます。マルチプレイの部屋では部屋のルールが優先されます(行はグレー表示)。
-  - **HUD** — 4:3 HUD、Always Show Health(体力メーターが満タンでも表示されたまま)、Hide HUD(プレイ中は残機・コイン・スター・体力を表示しない。ポーズ画面には表示されます)、FPS Counter。
+  - **Graphics** — FPS Limit(30 / 60)、Frame Pacing(*Keep FPS* / *Keep Speed*)、Object Distance と Far Distance(100%〜300%)、Object Culling(*Original* / *Vertical*)、Screen Aspect(*16:9* / *4:3*。*4:3* はN64本来の画面をPSPの画面中央に表示し、左右は黒帯になります。TV出力がオンのときは TV Aspect が使われます)。
+  - **Gameplay** — 元のルールを変える任意の設定(初期値はすべて *Off*):Improved Swimming、Improved Hanging、Enemy Bouncing、No Fall Damage、Exit Course Anytime、Keep Cap、Pause Anywhere、Character Movesets、Stay in Level After Star、Skip Act Select、Skip Intro Cutscene、Infinite Lives。Improved Swimming:Aを押し続けると速い平泳ぎを続けます。Improved Hanging:Aを押さなくても天井の金網にぶら下がり、速く移動します(AかBで手を離す)。Enemy Bouncing:敵に着地するときAを押していると高く跳ねます。Character Movesets:ルイージは高く跳び少しの間ふんばれる、キノピオは少し速く走る、ワリオは少し重い、ワルイージは少し高く跳ぶ(マリオは変わりません)。Skip Act Select:絵に入ると、まだ取っていない最初のスターから始まります(6つ全部あるときはいつも通り選びます)。ゲームのルールを変える設定なので、**遊ぶ前にファイル選択画面(SELECT)で** 設定します。ポーズ中はグレー表示になり、その旨が表示されます。マルチプレイの部屋では部屋のルールが優先されます(行はグレー表示)。Character Movesetsはホストが決める部屋のルールで、Improved Swimming、Improved Hanging、Enemy Bouncing、Skip Act Selectは部屋の中ではオフのままです。
+  - **HUD** — 4:3 HUD、Always Show Health(体力メーターが満タンでも表示されたまま)、Hide HUD(プレイ中は残機・コイン・スター・体力を表示しない。ポーズ画面には表示されます)、Fast Text(メッセージの表示・ページ送り・閉じるのが速くなる。文章は同じ)、FPS Counter。
   - **Packs** — *Original textures* か、`EBOOT.PBP` と同じ場所の `texpacks` フォルダにあるパック(PC版向けテクスチャパックのPNGをダウンロードしたまま)。使用中のパックには *(In use)* と表示されます。
 - **Controls** — ボタンを選んで **A** を押すと「Press a button」と表示されるので、割り当てたいPSPのボタンを押します(約5秒待機)。
-  そのボタンが別の動作に割り当て済みなら、2つが入れ替わります。ほかに Stick Deadzone があります。
+  そのボタンが別の動作に割り当て済みなら、2つが入れ替わります。ほかに Stick Deadzone、Stick Response(*Original* / *Precise*:スティックをほぼ倒しきったときだけ全速力で走るので、小さな動きがしやすい)、Invert Horizontal Camera(Cボタン左右と、C上視点でのスティック)、Invert Vertical Camera(C上視点)、Center Camera(**△**、N64のLボタンでカメラをマリオの後ろへ)、Smooth C-Camera(Cボタン左右を押し続けると段階ではなくなめらかに回る。ジュゲムの通常カメラのみ)があります。初期値はすべて *Off* / *Original* です。
 - **Multiplayer** — ファイル選択画面:ホストニナル、サンカスル、キャラクター(下記参照)。部屋の中(ポーズ):キャラクター、部屋のルール(2人とも閲覧のみ)、Leave Room。
 - **Exit to Title**(リストの最後の行、ポーズ中のみ)— ゲーム起動時の画面であるマリオの顔に戻ります。**A** を押し、もう一度押して確定します。マルチプレイの部屋にいる間はグレー表示です(先に部屋を出てください)。
 
@@ -270,7 +270,7 @@ A、B、R、STARTはゲームのボタンです。メニューは操作設定に
 
 1. 両方の本体で **WLANスイッチ** をオンにします(オフだとメニューのマルチプレイ行はグレーになります)。 **PSP Street(E1000)** にはWLANがないため、マルチプレイメニューは表示されません。
 2. ファイル選択画面で **SELECT** でオプションメニューを開き、**オンライン** を選びます。そこで **キャラクター** を選びます:マリオ、ルイージ、青キノピオ、黄キノピオ、ワルイージ、ワリオ(2人が同じキャラクターを使うことはできません)。名前はPSPのニックネームです。
-3. 1人が **ホストニナル** を選びます。そのページには **ヘヤを ツクル** と部屋のルール(名前表示、プレイヤー同士の接触、ふっとばし、スター取得時、ミスしたときのバブル、オープニングをとばす、どこでもポーズ)があります。**ヘヤを ツクル** でメニューが閉じ、ホストは遊ぶセーブファイルを選びます。sm64coopdxと同じく、ルールは部屋を作る前にホストが決め、もう1人は見るだけです。2台の同期を保つため、部屋の中では変更できません。
+3. 1人が **ホストニナル** を選びます。そのページには **ヘヤを ツクル** と部屋のルール(名前表示、プレイヤー同士の接触、ふっとばし、スター取得時、ミスしたときのバブル、オープニングをとばす、どこでもポーズ、キャラごとの動き)があります。**ヘヤを ツクル** でメニューが閉じ、ホストは遊ぶセーブファイルを選びます。sm64coopdxと同じく、ルールは部屋を作る前にホストが決め、もう1人は見るだけです。2台の同期を保つため、部屋の中では変更できません。
 4. もう1人は **サンカスル** を選び、一覧から部屋を選びます(ホストのニックネームとプレイヤー数が表示されます。**△** で再検索します)。
 
 - 最大 **2人**。マルチプレイは常に30 FPSで動作します。
@@ -392,8 +392,8 @@ make TARGET_PSP=1 VERSION=us pbp        # build/us_psp/mario64/{EBOOT.PBP,SM64.P
 - **z2442のOcarina of Time移植(oot-PSP)とDaedalus** — TV出力の補助モジュール(`psp/dvemgr`)はOoT移植のものを取り入れており、それはN64エミュレータDaedalusのPSP向け映像出力方式に基づいています。また、MEのデータを専用のキャッシュラインに置くというアイデア(`tools/psp/me_linkfile.py`)と、起動時にMEのキャッシュを初期化するアイデア(`src/pc/psp_me_entry.s`)は、このOoT移植のMedia Engineレンダラーに由来します。
 - **ghurone / Sonic-R-PSP** — 頂点アリーナのキャッシュ、横方向クリッピングをGEに任せる発想、コンパイラフラグに関するヒントは、PSP向けSonic R移植に由来します。
 - **beckerd([psp_mk64_portable](https://github.com/beckerd/psp_mk64_portable))と JustKidding23([Ocarina-of-Time-PSP](https://github.com/JustKidding23/Ocarina-of-Time-PSP)、[z2442/oot-PSP](https://github.com/z2442/oot-PSP)ベース)** — ゲームデータを同梱せず、初回起動時にPSP上でプレイヤー自身のROMから生成するというアイデアは、これらの2つのPSP移植(マリオカート64とゼルダの伝説 時のオカリナ)に由来します。このリポジトリのインストーラー(`psp/installer/`)は別個の実装で、テンプレートとマニフェストから `SM64.PRX` を再構築します。
-- **sm64coopdx / sm64ex-coop** — マルチプレイの設計(同期、メニュー、通知、部屋の設定)の参考、およびこの移植に合わせて調整したキャラクター(ルイージ、キノピオ、ワルイージ、ワリオ)のアセット(モデルとテクスチャ、HUDの顔アイコン、サウンドバンク、ボイスサンプル)の出典。ボイスは同プロジェクトでAndrat氏(ルイージ、ワルイージにも使用)、Dark the Eagle氏(ワリオ)、Ninten_King_64氏(キノピオ)のクレジットとなっています。sm64coopdxはsm64ex-coop(djoslinと貢献者)とDynOS(PeachyPeach)を基にしています。これらのアセットはそれぞれの作者に帰属し、このプロジェクトのライセンスの対象外です。マルチプレイに必要なため同梱しています。sm64coopdxはこれらのライセンスを公開していません。作者の方で削除やクレジットの変更を希望される場合はissueを作成してください。
-- **SM64 Plus(Mors / MorsGames)** — オプションメニューの構成(カテゴリーの短いリストと、選択中の項目を説明する各ページ)と、次のオプションのアイデア:Exit Course Anytime(SM64 Plusの *Leave Any Time*)、No Fall Damage、Infinite Lives、Always Show Health、Hide HUD。SM64 Plusのコード・テキスト・グラフィックは一切使っていません。このメニューはゲーム本来のテキストボックスとフォントでゼロから書かれています。
+- **sm64coopdx / sm64ex-coop** — マルチプレイの設計(同期、メニュー、通知、部屋の設定)の参考、Character Movesetsのアイデア(値はこの移植独自)、およびこの移植に合わせて調整したキャラクター(ルイージ、キノピオ、ワルイージ、ワリオ)のアセット(モデルとテクスチャ、HUDの顔アイコン、サウンドバンク、ボイスサンプル)の出典。ボイスは同プロジェクトでAndrat氏(ルイージ、ワルイージにも使用)、Dark the Eagle氏(ワリオ)、Ninten_King_64氏(キノピオ)のクレジットとなっています。sm64coopdxはsm64ex-coop(djoslinと貢献者)とDynOS(PeachyPeach)を基にしています。これらのアセットはそれぞれの作者に帰属し、このプロジェクトのライセンスの対象外です。マルチプレイに必要なため同梱しています。sm64coopdxはこれらのライセンスを公開していません。作者の方で削除やクレジットの変更を希望される場合はissueを作成してください。
+- **SM64 Plus(Mors / MorsGames)** — オプションメニューの構成(カテゴリーの短いリストと、選択中の項目を説明する各ページ)と、次のオプションのアイデア:Exit Course Anytime(SM64 Plusの *Leave Any Time*)、No Fall Damage、Infinite Lives、Always Show Health、Hide HUD、Invert Horizontal / Vertical Camera、Center Camera、Smooth C-Camera(SM64 Plusの改良Cボタンカメラ)、Improved Swimming、Improved Hanging、Enemy Bouncing、Skip Act Select(SM64 Plusの *Skip Mission Select*)。SM64 Plusのコード・テキスト・グラフィックは一切使っていません。このメニューはゲーム本来のテキストボックスとフォントでゼロから書かれています。
 - **Ship of Harkinian (HarbourMasters)** — Shindouのサウンドエンジンが使う新しいN64オーディオマイクロコードのC版(`src/sh/audio/mixer_sh.c`)は、同プロジェクトの `mixer.c`(sm64-portのミキサーから発展したもの)を基にしています。
 - **sm64ex** — PC版のテクスチャパックの構成(ゲームのテクスチャ名を付けたPNGファイルを `gfx` フォルダに置く形式)。テクスチャパック対応はこの形式を読み込みます。パック自体は含まれておらず、各作者に帰属します。
 - **stb_image(Sean Barrettと貢献者)** と **zlib(Jean-loup Gailly と Mark Adler)** — テクスチャパックのPNGの読み込み:`src/pc/gfx/stb/stb_image.h`(パブリックドメイン / MIT)と pspdev に含まれる zlib(zlibライセンス)。

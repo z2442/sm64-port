@@ -78,6 +78,12 @@ enum {
     OPT_TVSHIFT, /* TV Vertical Shift */
     OPT_NETCHAR, /* Character (Multiplayer page): the one this player plays as in a room (PSP_CHAR_*, sm64coopdx's characters) */
     OPT_TEXPACK, /* Texture Pack: uses the texpack folder next to the EBOOT, if there is one (psp_texpack.c) */
+    OPT_SCREEN43, /* Screen Aspect (Graphics page): 16:9 (whole screen) / 4:3 (the N64's view with black bars; see gfx_scegu.c) */
+    OPT_CAMINVX,  /* Invert Horizontal Camera (Controls page; an idea from SM64 Plus by MorsGames, written for this port, see camera.c) */
+    OPT_CAMINVY,  /* Invert Vertical Camera (Controls page, as above) */
+    OPT_CAMCENTER, /* Center Camera (Controls page; an idea from SM64 Plus by MorsGames, written for this port, see camera.c) */
+    OPT_CAMSMOOTH, /* Smooth C-Camera (Controls page; SM64 Plus's Improved C-Button Camera idea, written for this port, see camera.c) */
+    OPT_STICKRESP, /* Stick Response (Controls page): Original / Precise (see controller_psp.c) */
     OPT_GP_STAR,  /* Gameplay page (PSP_GP_*, all Off by default): Stay in Level After Star */
     OPT_GP_PAUSE, /* Pause Anywhere */
     OPT_GP_INTRO, /* Skip Intro Cutscene */
@@ -85,9 +91,15 @@ enum {
     OPT_GP_CAP,   /* Keep Cap */
     OPT_GP_NOFALL, /* No Fall Damage (an idea from SM64 Plus by MorsGames, written for this port) */
     OPT_GP_LIVES,  /* Infinite Lives (SM64 Plus idea, as above) */
+    OPT_GP_BOUNCE, /* Enemy Bouncing (SM64 Plus idea; solo only) */
+    OPT_GP_HANG,   /* Improved Hanging (SM64 Plus idea; solo only) */
+    OPT_GP_SWIM,   /* Improved Swimming (SM64 Plus idea; solo only) */
+    OPT_GP_SKIPACT, /* Skip Act Select (SM64 Plus's Skip Mission Select idea; solo only) */
+    OPT_GP_MOVESET, /* Character Movesets (an idea from sm64coopdx; in a room the host's rule PSP_NP_SET_MOVESETS) */
     OPT_GP_HUD43, /* 4:3 HUD (this and the rows after it are on the HUD page and only change this player's screen) */
     OPT_GP_HPBAR,  /* Always Show Health (SM64 Plus idea, as above) */
     OPT_GP_NOHUD,  /* Hide HUD (SM64 Plus idea, as above) */
+    OPT_GP_FASTTEXT, /* Fast Text (HUD page, local): message boxes open, scroll and close faster */
     OPT_RESET,
     OPT_COUNT
 };
@@ -130,8 +142,8 @@ typedef char psp_opt_rows_fit_u8[(ROW_ROOMSEARCH < 256) ? 1 : -1]; /* (the page 
 #define PAGE_VIS 6 /* rows in view on a page (the main list shows all of its rows) */
 #define PACK_ROWS 17 /* "Off" + the 16 packs psp_texpack.c lists at most (PSP_TEXPACK_MAX_PACKS) */
 #define IS_PACK_ROW(row) ((row) >= ROW_PACK0 && (row) < ROW_PACK0 + PACK_ROWS)
-#define OPT_IS_GP(row) ((row) >= OPT_GP_STAR && (row) <= OPT_GP_NOHUD)
-#define OPT_IS_HUDOPT(row) ((row) >= OPT_GP_HUD43 && (row) <= OPT_GP_NOHUD) /* (local: a room's rules do not touch them) */
+#define OPT_IS_GP(row) ((row) >= OPT_GP_STAR && (row) <= OPT_GP_FASTTEXT)
+#define OPT_IS_HUDOPT(row) ((row) >= OPT_GP_HUD43 && (row) <= OPT_GP_FASTTEXT) /* (local: a room's rules do not touch them) */
 
 enum { PG_MAIN, PG_VIDEO, PG_AUDIO, PG_CTRL, PG_TV, PG_NET, PG_RULES, PG_GAMEPLAY, PG_PACKS, PG_DISPLAY, PG_HOST, PG_ROOMS, PG_COUNT };
 
@@ -168,14 +180,18 @@ static int sExitConfirm; /* Exit to Title was pressed once: a second X within a 
 static const u8 sPgNet[] = { OPT_NETCHAR, ROW_NETRULES, ROW_NETLEAVE };
 /* The room's rules, as sm64coopdx shows a client its server settings in the pause (greyed out there): here for both players and read only, since a
  * room keeps the rules its host chose on the file select (Host a Game) */
-static const u8 sPgRules[] = { ROW_RULE0, ROW_RULE0 + 1, ROW_RULE0 + 2, ROW_RULE0 + 3, ROW_RULE0 + 4, ROW_RULE0 + 5 };
+static const u8 sPgRules[] = { ROW_RULE0, ROW_RULE0 + 1, ROW_RULE0 + 2, ROW_RULE0 + 3, ROW_RULE0 + 4, ROW_RULE0 + 5, ROW_RULE0 + 6, ROW_RULE0 + 7 };
 /* Host a Game (file select): "Open Room" first, so X twice hosts with the last rules, then every rule, which only this page changes */
-static const u8 sPgHost[] = { ROW_HOSTOPEN, ROW_RULE0, ROW_RULE0 + 1, ROW_RULE0 + 2, ROW_RULE0 + 3, ROW_RULE0 + 4, ROW_RULE0 + 5, ROW_RULE0 + 6 };
-static const u8 sPgGameplay[] = { OPT_GP_STAR, OPT_GP_PAUSE, OPT_GP_INTRO, OPT_GP_EXIT, OPT_GP_CAP, OPT_GP_NOFALL, OPT_GP_LIVES, ROW_GPRESET }; /* (4:3 HUD: Display) */
+static const u8 sPgHost[] = { ROW_HOSTOPEN, ROW_RULE0, ROW_RULE0 + 1, ROW_RULE0 + 2, ROW_RULE0 + 3, ROW_RULE0 + 4, ROW_RULE0 + 5, ROW_RULE0 + 6, ROW_RULE0 + 7 };
+/* In SM64 Plus's order: its Gameplay rules (Improved Swimming, Improved Hanging, Enemy Bouncing, No Fall Damage, Leave Any Time), the rules of this port
+ * (Keep Cap, and Pause Anywhere and Character Movesets from sm64coopdx), its Progression (Stay in Course, Skip Mission Select, Skip Cutscenes), then its
+ * Bonus Modes (Infinite Lives). */
+static const u8 sPgGameplay[] = { OPT_GP_SWIM, OPT_GP_HANG, OPT_GP_BOUNCE, OPT_GP_NOFALL, OPT_GP_EXIT, OPT_GP_CAP, OPT_GP_PAUSE, OPT_GP_MOVESET,
+                                  OPT_GP_STAR, OPT_GP_SKIPACT, OPT_GP_INTRO, OPT_GP_LIVES, ROW_GPRESET }; /* (4:3 HUD: Display) */
 static const u8 sPgAudio[] = { ROW_MUSIC, ROW_SFX, ROW_SOUNDMODE, OPT_SOUNDCPU, ROW_AUDRESET }; /* (Show Sound CPU was in Graphics) */
-static const u8 sPgVideo[] = { OPT_FPSCAP, OPT_PACING, OPT_OBJDIST, OPT_FARDIST, OPT_CULLOBJ, OPT_RESET }; /* (Texture Pack: its own page) */
+static const u8 sPgVideo[] = { OPT_FPSCAP, OPT_PACING, OPT_OBJDIST, OPT_FARDIST, OPT_CULLOBJ, OPT_SCREEN43, OPT_RESET }; /* (Texture Pack: its own page) */
 /* the HUD page: what is drawn over the game (the HUD and the counter) */
-static const u8 sPgDisplay[] = { OPT_GP_HUD43, OPT_GP_HPBAR, OPT_GP_NOHUD, OPT_SHOWFPS, ROW_DISPRESET };
+static const u8 sPgDisplay[] = { OPT_GP_HUD43, OPT_GP_HPBAR, OPT_GP_NOHUD, OPT_GP_FASTTEXT, OPT_SHOWFPS, ROW_DISPRESET };
 static u8 sPgPacks[PACK_ROWS]; /* "Off" and the packs found: filled by psp_opt_page_rows */
 /* The sections of the main list and the pages L and R go through inside each one, in this order (they stop at the first and last page, as SM64
  * Plus's pages do). The Room Rules page is inside Multiplayer (B goes back to it). */
@@ -185,7 +201,8 @@ static const u8 sSecCtrl[] = { PG_CTRL };
 static const u8 sSecNet[] = { PG_NET };
 static const u8 sPgTv[] = { OPT_TVOUT, OPT_TVASPECT, OPT_TVAREA, OPT_TVAREAY, OPT_TVSHIFT, ROW_TVRESET };
 static const u8 sPgCtrl[] = { ROW_BIND0, ROW_BIND0 + 1, ROW_BIND0 + 2, ROW_BIND0 + 3, ROW_BIND0 + 4, ROW_BIND0 + 5, ROW_BIND0 + 6,
-                              ROW_BIND0 + 7, ROW_BIND0 + 8, ROW_BIND0 + 9, ROW_DEAD, ROW_CTRLRESET };
+                              ROW_BIND0 + 7, ROW_BIND0 + 8, ROW_BIND0 + 9, ROW_DEAD, OPT_STICKRESP, OPT_CAMINVX, OPT_CAMINVY,
+                              OPT_CAMCENTER, OPT_CAMSMOOTH, ROW_CTRLRESET };
 /* The titles (sTrTitle, below) use the HUD's color font: in the US version only the letters A-I, K-P, R-U, W, Y exist (no J, Q, V, X or Z;
  * in the European one J, Q and X are missing) and a missing letter hangs the drawing; that is why the video page is called "Graphics" and not "Video", and the titles in
  * French and German only use letters that exist. */
@@ -224,12 +241,18 @@ int gPspOptPipe = 1;      /* Triple Buffer: the CPU starts the next frame withou
 int gPspOptKeepSpeed = 0; /* 0 = "Keep FPS": always tries for the limit (if it does not fit, the game runs slower); 1 = "Keep Speed": lowers the fps so as not to lose speed */
 float gPspObjDistScale = 1.5f; /* multiplies the distance at which objects are deactivated (>= 1.0); default 150 % */
 float gPspFarScale = 1.5f;     /* multiplies the camera's far plane (>= 1.0); default 150 % */
+int gPspOptScreen43 = 0;       /* Screen Aspect: 0 = 16:9 (default, the whole screen), 1 = 4:3 (read by gfx_scegu.c; the TV uses TV Aspect) */
 int gPspOptTvAspect = 1;       /* TV Aspect: 0 = 4:3 (16:9 image with bars), 1 = 16:9 (fills the TV frame) */
 int gPspOptTvArea = 100;       /* TV Width: percentage of the TV frame's WIDTH that the image takes (60 to 100); the rest stays black, for TVs that crop the edges */
 int gPspOptTvAreaY = 100;      /* TV Height: the same for the HEIGHT (60 to 100) */
 int gPspOptTvShiftY = 0;       /* TV Vertical Shift: lines (of 480) that the image goes down inside the TV frame; negative = up (-60 to 60) */
 int gPspOptTv = 0;             /* TV Output (psp_dve.h): 0 Off / 1 240p / 2 480i / 3 480p; applied immediately */
 int gPspOptCullObj = 1;        /* 0 = original object culling (horizontal only), 1 = vertical too (default) */
+int gPspOptCamInvX = 0;        /* Invert Horizontal Camera: 0 = original (default) (read by camera.c) */
+int gPspOptCamInvY = 0;        /* Invert Vertical Camera: 0 = original (default) (read by camera.c) */
+int gPspOptCamCenter = 0;      /* Center Camera: 0 = off (default) (read by camera.c) */
+int gPspOptCamSmooth = 0;      /* Smooth C-Camera: 0 = off (default) (read by camera.c) */
+int gPspOptStickResp = 0;      /* Stick Response: 0 = Original (default), 1 = Precise (read by controller_psp.c) */
 float gPspVolMusic = 1.0f;     /* music volume, 0.0 to 1.0 (1.0 = the game's original); read by effects.c */
 float gPspVolSfx = 1.0f;       /* sound effects volume, 0.0 to 1.0 */
 int gPspOptHud43 = 0;          /* 4:3 HUD (Gameplay page): read by hud.c */
@@ -253,14 +276,16 @@ static const char *const sFarTxt[5] = { "100%", "150%", "200%", "250%", "300%" }
 static const float sFarScale[5] = { 1.0f, 1.5f, 2.0f, 2.5f, 3.0f }; /* camera far plane; the level of detail is always the maximum */
 #define DIST_ROW_MAX 4 /* index of the highest value of the distance rows (300 %) */
 static const char *const sCullTxt[2] = { "Original", "Vertical" };
+static const char *const sStickTxt[2] = { "Original", "Precise" };
 
 static const char *const sTvTxt[4] = { "Off", "240p", "480i", "480p" };
 static const char *const sTvAspTxt[2] = { "4:3", "16:9" };
+static const char *const sScrAspTxt[2] = { "16:9", "4:3" };
 #define TV_SHIFT_MAX 60 /* value i of the row is i - TV_SHIFT_MAX lines */
 static const char *const sTvShiftTxt[121] = { "-60","-59","-58","-57","-56","-55","-54","-53","-52","-51","-50","-49","-48","-47","-46","-45","-44","-43","-42","-41","-40","-39","-38","-37","-36","-35","-34","-33","-32","-31","-30","-29","-28","-27","-26","-25","-24","-23","-22","-21","-20","-19","-18","-17","-16","-15","-14","-13","-12","-11","-10","-9","-8","-7","-6","-5","-4","-3","-2","-1","0","1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","19","20","21","22","23","24","25","26","27","28","29","30","31","32","33","34","35","36","37","38","39","40","41","42","43","44","45","46","47","48","49","50","51","52","53","54","55","56","57","58","59","60" };
 #define TV_AREA_MIN 60 /* value i of the row is TV_AREA_MIN + i percent */
 static const char *const sTvAreaTxt[41] = { "60%","61%","62%","63%","64%","65%","66%","67%","68%","69%","70%","71%","72%","73%","74%","75%","76%","77%","78%","79%","80%","81%","82%","83%","84%","85%","86%","87%","88%","89%","90%","91%","92%","93%","94%","95%","96%","97%","98%","99%","100%" };
-static int sCount[OPT_COUNT] = { /* (Texture Pack: 1 + the packs found, see psp_opt_texpacks) */ 2, 2, 2, 2, 5, 5, 2, 4, 2, 41, 41, 121, PSP_CHAR_COUNT, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0 };
+static int sCount[OPT_COUNT] = { /* (Texture Pack: 1 + the packs found, see psp_opt_texpacks) */ 2, 2, 2, 2, 5, 5, 2, 4, 2, 41, 41, 121, PSP_CHAR_COUNT, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0 };
 
 /* The Texture Pack choices: "Off" and the packs found (psp_texpack.c); sets how many there are. */
 static const char *const *psp_opt_texpacks(void) {
@@ -269,9 +294,9 @@ static const char *const *psp_opt_texpacks(void) {
     return names;
 }
 
-static const int sDef[OPT_COUNT] = { 1, 0, 0, 0, 1, 1, 1, 0, 1, 40, 40, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }; /* 60 fps, Keep FPS, counter Off, Object / Far Distance 150 %, culling Vertical */
+static const int sDef[OPT_COUNT] = { 1, 0, 0, 0, 1, 1, 1, 0, 1, 40, 40, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }; /* 60 fps, Keep FPS, counter Off, Object / Far Distance 150 %, culling Vertical */
 
-static int sVal[OPT_COUNT] = { 1, 0, 0, 0, 1, 1, 1, 0, 1, 40, 40, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }; /* index chosen in each row */
+static int sVal[OPT_COUNT] = { 1, 0, 0, 0, 1, 1, 1, 0, 1, 40, 40, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }; /* index chosen in each row */
 #define VOL_STEP 5 /* the menu raises / lowers the volume in steps of 5 */
 static int sMusic = 100; /* 0 a 100 */
 static int sSfx = 100;
@@ -315,9 +340,15 @@ static void psp_opt_apply(void) {
     gPspObjDistScale = sObjScale[sVal[OPT_OBJDIST]];
     gPspFarScale = sFarScale[sVal[OPT_FARDIST]];
     gPspOptCullObj = sVal[OPT_CULLOBJ];
+    gPspOptCamInvX = sVal[OPT_CAMINVX];
+    gPspOptCamInvY = sVal[OPT_CAMINVY];
+    gPspOptCamCenter = sVal[OPT_CAMCENTER];
+    gPspOptCamSmooth = sVal[OPT_CAMSMOOTH];
+    gPspOptStickResp = sVal[OPT_STICKRESP];
     psp_texpack_select(sVal[OPT_TEXPACK]); /* (the textures are made again at the next frame, if it changed) */
     gPspOptTv = sVal[OPT_TVOUT];
     gPspOptTvAspect = sVal[OPT_TVASPECT];
+    gPspOptScreen43 = sVal[OPT_SCREEN43];
     gPspOptTvArea = TV_AREA_MIN + sVal[OPT_TVAREA];
     gPspOptTvAreaY = TV_AREA_MIN + sVal[OPT_TVAREAY];
     gPspOptTvShiftY = sVal[OPT_TVSHIFT] - TV_SHIFT_MAX;
@@ -347,6 +378,17 @@ int psp_opt_gp(int which) {
         case PSP_GP_HUD43: return sVal[OPT_GP_HUD43];
         case PSP_GP_HPMETER: return sVal[OPT_GP_HPBAR];
         case PSP_GP_HIDEHUD: return sVal[OPT_GP_NOHUD];
+        case PSP_GP_FASTTEXT: return sVal[OPT_GP_FASTTEXT];
+        /* (solo only: in a room both consoles play the original moves, so what each one simulates matches what the other expects) */
+        case PSP_GP_BOUNCE: return room ? 0 : sVal[OPT_GP_BOUNCE];
+        case PSP_GP_HANG: return room ? 0 : sVal[OPT_GP_HANG];
+        case PSP_GP_SWIM: return room ? 0 : sVal[OPT_GP_SWIM];
+        case PSP_GP_SKIPACT: return room ? 0 : sVal[OPT_GP_SKIPACT]; /* (in a room the act is the host's pick, as the star select is) */
+#if PSP_NETPLAY
+        case PSP_GP_MOVESET: return room ? psp_np_room_setting(PSP_NP_SET_MOVESETS) : sVal[OPT_GP_MOVESET];
+#else
+        case PSP_GP_MOVESET: return sVal[OPT_GP_MOVESET];
+#endif
         default: return 0;
     }
 }
@@ -547,6 +589,12 @@ static const char *const sTrLabel[OPT_COUNT][LANG_COUNT] = {
     TR("TV Vertical Shift", "Décalage vertical TV", "TV vertikal", "TVタテイチ"),
     TR("Character", "Personnage", "Charakter", "キャラクター"),
     TR("Texture Pack", "Pack de textures", "Texturpaket", "テクスチャパック"),
+    TR("Screen Aspect", "Format de l'écran", "Bildformat", "ガメンノ ヒリツ"),
+    TR("Invert Horizontal Camera", "Inverser caméra horiz.", "Kamera horizontal umkehren", "カメラ ヨコ ハンテン"),
+    TR("Invert Vertical Camera", "Inverser caméra vert.", "Kamera vertikal umkehren", "カメラ タテ ハンテン"),
+    TR("Center Camera", "Centrer la caméra", "Kamera zentrieren", "カメラヲ ウシロニ"),
+    TR("Smooth C-Camera", "Caméra C fluide", "Sanfte C-Kamera", "Cカメラヲ ナメラカニ"),
+    TR("Stick Response", "Réponse du stick", "Stick-Verhalten", "スティックノ ハンノウ"),
     TR("Stay in Level After Star", "Rester après une étoile", "Nach Stern im Level bleiben", "スターノアトモ コースニノコル"),
     TR("Pause Anywhere", "Pause partout", "Überall pausieren", "ドコデモ ポーズ"),
     TR("Skip Intro Cutscene", "Passer l'intro", "Intro überspringen", "オープニングを トバス"),
@@ -554,9 +602,15 @@ static const char *const sTrLabel[OPT_COUNT][LANG_COUNT] = {
     TR("Keep Cap", "Garder la casquette", "Mütze behalten", "ボウシヲ ナクサナイ"),
     TR("No Fall Damage", "Sans dégâts de chute", "Kein Fallschaden", "オチテモ ダメージナシ"),
     TR("Infinite Lives", "Vies infinies", "Unendliche Leben", "ザンキ ムゲン"),
+    TR("Enemy Bouncing", "Rebond sur ennemis", "Gegner-Sprung", "テキデ タカク ハネル"),
+    TR("Improved Hanging", "Suspension améliorée", "Besseres Hangeln", "ブラサガリヲ カイゼン"),
+    TR("Improved Swimming", "Nage améliorée", "Besseres Schwimmen", "オヨギヲ カイゼン"),
+    TR("Skip Act Select", "Passer le choix d'épisode", "Episodenwahl überspringen", "エピソードセンタクヲ トバス"),
+    TR("Character Movesets", "Mouvements des persos", "Figuren-Bewegungen", "キャラゴトノ ウゴキ"),
     TR("4:3 HUD", "HUD 4:3", "HUD 4:3", "HUD 4:3"),
     TR("Always Show Health", "Toujours voir l'énergie", "Energie immer zeigen", "パワーメーターヲ ツネニヒョウジ"),
     TR("Hide HUD", "Masquer le HUD", "HUD ausblenden", "HUDヲ カクス"),
+    TR("Fast Text", "Texte rapide", "Schneller Text", "メッセージヲ ハヤク"),
     TR("Reset to Defaults", "Réinitialiser", "Zurücksetzen", "ショキチニモドス"),
 };
 static const char *const sTrPacing[2][LANG_COUNT] = {
@@ -570,6 +624,10 @@ static const char *const sTrOnOff[2][LANG_COUNT] = {
 static const char *const sTrCull[2][LANG_COUNT] = {
     TR("Original", "Original", "Original", "オリジナル"),
     TR("Vertical", "Vertical", "Vertikal", "スイチョク"),
+};
+static const char *const sTrStick[2][LANG_COUNT] = {
+    TR("Original", "Original", "Original", "オリジナル"),
+    TR("Precise", "Précis", "Präzise", "セイミツ"),
 };
 static const char *const sTrUp[LANG_COUNT] = TR("Up", "Haut", "Hoch", "ウエ");
 static const char *const sTrDown[LANG_COUNT] = TR("Down", "Bas", "Runter", "シタ");
@@ -650,13 +708,13 @@ static const char *const sTrOptions[LANG_COUNT] = TR("Options", "Options", "Opti
 /* The host settings (sm64coopdx's "Host Settings"): the rules of the rooms this console hosts. They are chosen on the file select (Options -> Multiplayer ->
  * Host a Game) before the room opens and travel to the client with the welcome (pc/psp_netplay.c), so both consoles play by the host's; they are not in
  * the pause menu: a room keeps its rules from start to end. Stored in sm64config.txt, [Multiplayer]. */
-static int sHs[PSP_NP_SET_COUNT] = { 1, 2, 1, 0, 1, 0, 0 }; /* (PSP_NP_SET_DEFAULTS) */
-static const int sHsCount[PSP_NP_SET_COUNT] = { 2, 3, 3, 3, 2, 2, 2 };
+static int sHs[PSP_NP_SET_COUNT] = { 1, 2, 1, 0, 1, 0, 0, 0 }; /* (PSP_NP_SET_DEFAULTS) */
+static const int sHsCount[PSP_NP_SET_COUNT] = { 2, 3, 3, 3, 2, 2, 2, 2 };
 static const char *const sHsKey[PSP_NP_SET_COUNT] = { "nametags", "player_interaction", "knockback_strength", "on_star_collection", "bubble_on_death",
-                                                       "skip_intro", "pause_anywhere" };
+                                                       "skip_intro", "pause_anywhere", "character_movesets" };
 static const char *const sHsCfg[PSP_NP_SET_COUNT][3] = {
     { "Off", "On", NULL }, { "Non-solid", "Solid", "Friendly Fire" }, { "Weak", "Normal", "Too much" }, { "Leave Level", "Stay in Level", "Non-Stop" },
-    { "Off", "On", NULL }, { "Off", "On", NULL }, { "Off", "On", NULL },
+    { "Off", "On", NULL }, { "Off", "On", NULL }, { "Off", "On", NULL }, { "Off", "On", NULL },
 };
 /* sm64coopdx's own wording (its lang files, HOST_SETTINGS) where it fits the font */
 static const char *const sTrHsLabel[PSP_NP_SET_COUNT][LANG_COUNT] = {
@@ -667,6 +725,7 @@ static const char *const sTrHsLabel[PSP_NP_SET_COUNT][LANG_COUNT] = {
     TR("Bubble On Death", "Bulles (mort)", "Blase beim Tod", "ヤラレタラ バブル"),
     TR("Skip Intro Cutscene", "Passer l'intro", "Intro überspringen", "オープニングを トバス"),
     TR("Pause Anywhere", "Pause partout", "Überall pausieren", "ドコデモ ポーズ"),
+    TR("Character Movesets", "Mouvements des persos", "Figuren-Bewegungen", "キャラゴトノ ウゴキ"),
 };
 static const char *const sTrHsVal[PSP_NP_SET_COUNT][3][LANG_COUNT] = {
     { TR("Off", "Non", "Aus", "オフ"), TR("On", "Oui", "Ein", "オン"), TR("", "", "", "") },
@@ -675,6 +734,7 @@ static const char *const sTrHsVal[PSP_NP_SET_COUNT][3][LANG_COUNT] = {
     { TR("Weak", "Faible", "Schwach", "ヨワイ"), TR("Normal", "Normal", "Normal", "フツウ"), TR("Too much", "Beaucoup trop", "Zu stark", "ツヨスギ") },
     { TR("Leave Level", "Sortir du niveau", "Level verlassen", "コースを デル"), TR("Stay in Level", "Rester dans le niveau", "Im Level bleiben", "コースニ ノコル"),
       TR("Non-Stop", "Non-stop", "Non-Stop", "ノンストップ") },
+    { TR("Off", "Non", "Aus", "オフ"), TR("On", "Oui", "Ein", "オン"), TR("", "", "", "") },
     { TR("Off", "Non", "Aus", "オフ"), TR("On", "Oui", "Ein", "オン"), TR("", "", "", "") },
     { TR("Off", "Non", "Aus", "オフ"), TR("On", "Oui", "Ein", "オン"), TR("", "", "", "") },
     { TR("Off", "Non", "Aus", "オフ"), TR("On", "Oui", "Ein", "オン"), TR("", "", "", "") },
@@ -855,7 +915,7 @@ static const char *psp_opt_value_text(int row) {
         case OPT_FPSCAP: return psp_netplay_state() == PSP_NP_CONNECTED ? sFpsTxt[psp_opt_fps_cap() >= 60] : sFpsTxt[sVal[row]];
         case OPT_NETCHAR: return sCharTxt[sVal[row]];
 #if PSP_NETPLAY
-        case ROW_RULE0: case ROW_RULE0 + 1: case ROW_RULE0 + 2: case ROW_RULE0 + 3: case ROW_RULE0 + 4: case ROW_RULE0 + 5: case ROW_RULE0 + 6: {
+        case ROW_RULE0: case ROW_RULE0 + 1: case ROW_RULE0 + 2: case ROW_RULE0 + 3: case ROW_RULE0 + 4: case ROW_RULE0 + 5: case ROW_RULE0 + 6: case ROW_RULE0 + 7: {
             const int k = row - ROW_RULE0;
             const int v = (sPage == PG_HOST) ? sHs[k] : psp_np_room_setting(k); /* (Host a Game: the rules being picked; elsewhere the room's) */
             return LT(sTrHsVal[k][(v >= 0 && v < sHsCount[k]) ? v : 0]);
@@ -867,9 +927,12 @@ static const char *psp_opt_value_text(int row) {
         case OPT_OBJDIST: return sObjTxt[sVal[row]];
         case OPT_FARDIST: return sFarTxt[sVal[row]];
         case OPT_CULLOBJ: return LT(sTrCull[sVal[row]]);
+        case OPT_CAMINVX: case OPT_CAMINVY: case OPT_CAMCENTER: case OPT_CAMSMOOTH: return LT(sTrOnOff[sVal[row]]);
+        case OPT_STICKRESP: return LT(sTrStick[sVal[row]]);
         case OPT_TEXPACK: return sVal[row] == 0 ? LT(sTrOnOff[0]) : psp_opt_texpacks()[sVal[row]];
         case OPT_GP_STAR: case OPT_GP_PAUSE: case OPT_GP_INTRO: case OPT_GP_EXIT: case OPT_GP_CAP: case OPT_GP_NOFALL: case OPT_GP_LIVES:
-        case OPT_GP_HUD43: case OPT_GP_HPBAR: case OPT_GP_NOHUD:
+        case OPT_GP_BOUNCE: case OPT_GP_HANG: case OPT_GP_SWIM: case OPT_GP_SKIPACT: case OPT_GP_MOVESET:
+        case OPT_GP_HUD43: case OPT_GP_HPBAR: case OPT_GP_NOHUD: case OPT_GP_FASTTEXT:
 #if PSP_NETPLAY
             if (!OPT_IS_HUDOPT(row) && psp_opt_room_rules()) {
                 /* grey row: show what is in force in the room, not the choice kept for later */
@@ -878,6 +941,7 @@ static const char *psp_opt_value_text(int row) {
                     case OPT_GP_STAR: k = PSP_NP_SET_STAR; break;
                     case OPT_GP_PAUSE: k = PSP_NP_SET_PAUSEANY; break;
                     case OPT_GP_INTRO: k = PSP_NP_SET_SKIPINTRO; break;
+                    case OPT_GP_MOVESET: k = PSP_NP_SET_MOVESETS; break;
                     case OPT_GP_EXIT: return LT(sTrOnOff[psp_netplay_state() == PSP_NP_CONNECTED]); /* (with someone in the room the course can always be left) */
                     default: return LT(sTrOnOff[0]);
                 }
@@ -887,6 +951,7 @@ static const char *psp_opt_value_text(int row) {
 #endif
             return LT(sTrOnOff[sVal[row]]);
         case OPT_TVASPECT: return sTvAspTxt[sVal[row]];
+        case OPT_SCREEN43: return sScrAspTxt[sVal[row]];
         case OPT_TVAREA:
         case OPT_TVAREAY: return sTvAreaTxt[sVal[row]];
         case OPT_TVSHIFT: {
@@ -1096,8 +1161,8 @@ static void psp_opt_change(int row, int dir, int wrap) {
         }
         if (nv < 0 || nv > maxv) {
             if (!wrap) {
-                if (nv > maxv && nv < sCount[row]) {
-                    play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs); /* 480p without a component cable */
+                if (sTimeX == 0) {
+                    play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs); /* the first / last value (or 480p without a component cable) */
                 }
                 return;
             }
@@ -1139,8 +1204,9 @@ static int psp_opt_is_tv_row(int row) {
 static void psp_opt_reset(void) {
     int i;
     for (i = 0; i < OPT_RESET; i++) {
-        if (!psp_opt_is_tv_row(i) && i != OPT_NETCHAR && i != OPT_TEXPACK && i != OPT_SOUNDCPU && i != OPT_SHOWFPS && !OPT_IS_GP(i)) {
-            /* (the character, the texture pack, Show Sound CPU, the FPS counter and the Gameplay page are on other pages, with their own resets) */
+        if (!psp_opt_is_tv_row(i) && i != OPT_NETCHAR && i != OPT_TEXPACK && i != OPT_SOUNDCPU && i != OPT_SHOWFPS && !OPT_IS_GP(i)
+            && i != OPT_CAMINVX && i != OPT_CAMINVY && i != OPT_CAMCENTER && i != OPT_CAMSMOOTH && i != OPT_STICKRESP) {
+            /* (the character, the texture pack, Show Sound CPU, the FPS counter, the camera rows and the Gameplay page are on other pages, with their own resets) */
             sVal[i] = sDef[i];
         }
     }
@@ -1171,7 +1237,7 @@ static void psp_opt_reset_gameplay(void) {
 /* Display "Reset to Defaults": the 4:3 HUD and the FPS counter (the TV has its own reset, on its page) */
 static void psp_opt_reset_display(void) {
     int i;
-    for (i = OPT_GP_HUD43; i <= OPT_GP_NOHUD; i++) {
+    for (i = OPT_GP_HUD43; i <= OPT_GP_FASTTEXT; i++) {
         sVal[i] = sDef[i];
     }
     sVal[OPT_SHOWFPS] = sDef[OPT_SHOWFPS];
@@ -1185,6 +1251,12 @@ static void psp_opt_reset_controls(void) {
         *sBind[i].mask = sBind[i].def;
     }
     configDeadzone = DEAD_DEF;
+    sVal[OPT_CAMINVX] = sDef[OPT_CAMINVX];
+    sVal[OPT_CAMINVY] = sDef[OPT_CAMINVY];
+    sVal[OPT_CAMCENTER] = sDef[OPT_CAMCENTER];
+    sVal[OPT_CAMSMOOTH] = sDef[OPT_CAMSMOOTH];
+    sVal[OPT_STICKRESP] = sDef[OPT_STICKRESP];
+    psp_opt_apply();
 }
 
 static void psp_opt_reset_audio(void) {
@@ -1223,8 +1295,11 @@ static int sSawNew; /* the file had at least one setting of the new format (if n
 
 
 static const char *const sRowKey[OPT_COUNT] = {
-    "fps_limit", "frame_pacing", "fps_counter", "show_sound_cpu", "object_distance", "far_distance", "object_culling", "tv_output", "tv_aspect", "tv_width", "tv_height", "tv_shift_y", "online_character", "texture_pack",
-    "stay_in_level_after_star", "pause_anywhere", "skip_intro", "exit_course_anytime", "keep_cap", "no_fall_damage", "infinite_lives", "hud_4_3", "always_show_health", "hide_hud", NULL,
+    "fps_limit", "frame_pacing", "fps_counter", "show_sound_cpu", "object_distance", "far_distance", "object_culling", "tv_output", "tv_aspect", "tv_width", "tv_height", "tv_shift_y", "online_character", "texture_pack", "screen_aspect", "invert_camera_x", "invert_camera_y",
+    "center_camera", "smooth_c_camera", "stick_response",
+    "stay_in_level_after_star", "pause_anywhere", "skip_intro", "exit_course_anytime", "keep_cap", "no_fall_damage", "infinite_lives",
+    "enemy_bouncing", "improved_hanging", "improved_swimming", "skip_act_select", "character_movesets",
+    "hud_4_3", "always_show_health", "hide_hud", "fast_text", NULL,
 };
 static const char *const sBindKey[NUM_BINDS] = {
     "a_button", "b_button", "start", "l_trigger", "r_trigger", "z_trigger", "c_up", "c_down", "c_left", "c_right",
@@ -1247,15 +1322,19 @@ static const char *const *psp_opt_texts(int row) {
         case OPT_OBJDIST: return sObjTxt;
         case OPT_FARDIST: return sFarTxt;
         case OPT_CULLOBJ: return sCullTxt;
+        case OPT_CAMINVX: case OPT_CAMINVY: case OPT_CAMCENTER: case OPT_CAMSMOOTH: return sOnOffTxt;
+        case OPT_STICKRESP: return sStickTxt;
         case OPT_TEXPACK: return psp_opt_texpacks();
         case OPT_TVOUT: return sTvTxt;
         case OPT_TVASPECT: return sTvAspTxt;
+        case OPT_SCREEN43: return sScrAspTxt;
         case OPT_TVAREA:
         case OPT_TVAREAY: return sTvAreaTxt;
         case OPT_TVSHIFT: return sTvShiftTxt;
         case OPT_NETCHAR: return sCharTxt;
         case OPT_GP_STAR: case OPT_GP_PAUSE: case OPT_GP_INTRO: case OPT_GP_EXIT: case OPT_GP_CAP: case OPT_GP_NOFALL: case OPT_GP_LIVES:
-        case OPT_GP_HUD43: case OPT_GP_HPBAR: case OPT_GP_NOHUD: return sOnOffTxt;
+        case OPT_GP_BOUNCE: case OPT_GP_HANG: case OPT_GP_SWIM: case OPT_GP_SKIPACT: case OPT_GP_MOVESET:
+        case OPT_GP_HUD43: case OPT_GP_HPBAR: case OPT_GP_NOHUD: case OPT_GP_FASTTEXT: return sOnOffTxt;
         default: return NULL;
     }
 }
@@ -1468,16 +1547,28 @@ void psp_options_save_file(const char *filename) {
         "-60 to 60 (moves the picture vertically inside the TV frame, in lines of the 480-line signal; positive = down, negative = up; it needs room, so lower TV Height first)",
         "Mario, Luigi, Blue Toad, Yellow Toad, Waluigi or Wario (who you play as in a Multiplayer room)",
         "Off or the name of a folder inside texpacks, next to the EBOOT (a texture pack for the PC ports: its PNGs, as downloaded)",
+        "16:9 or 4:3 (4:3: the original N64 view in the middle of the PSP screen, with black bars at the sides; with the TV output on, tv_aspect is used instead)",
+        "Off or On (C-Left / C-Right turn the camera the other way, and so does the stick in the C-Up view; an idea from SM64 Plus by MorsGames)",
+        "Off or On (up and down are swapped in the C-Up view; an idea from SM64 Plus by MorsGames)",
+        "Off or On (Triangle, the N64's L, puts the camera behind Mario; an idea from SM64 Plus by MorsGames)",
+        "Off or On (holding C-Left / C-Right turns the camera smoothly instead of in steps; an idea from SM64 Plus by MorsGames)",
+        "Original or Precise (Precise: Mario runs at full speed only with the stick pushed almost all the way, so small moves are easier)",
         "Off or On (after a star you dance and stay in the level; Bowser's levels always end)",
-        "Off or On (START also pauses in the air, through doors and in first person)",
+        "Off or On (START also pauses at doors, in fade-ins and in scenes like a star dance; never with a message open)",
         "Off or On (no Lakitu opening and no Bowser message when a new file starts)",
         "Off or On (Exit Course on the pause screen at any moment, not only standing still)",
         "Off or On (Klepto, Ukiki and the wind don't take Mario's cap)",
         "Off or On (long falls don't hurt or stun Mario; an idea from SM64 Plus by MorsGames)",
         "Off or On (dying never costs a life, so there is no Game Over; an idea from SM64 Plus by MorsGames)",
+        "Off or On (hold A when you land on an enemy to bounce higher; not in Multiplayer rooms; an idea from SM64 Plus by MorsGames)",
+        "Off or On (Mario hangs from ceiling grates without holding A and moves faster; A or B lets go; not in Multiplayer rooms; an idea from SM64 Plus by MorsGames)",
+        "Off or On (holding A keeps Mario doing fast strokes; not in Multiplayer rooms; an idea from SM64 Plus by MorsGames)",
+        "Off or On (entering a course starts the first star you don't have yet; with all six, the act select shows as usual; not in Multiplayer rooms; an idea from SM64 Plus by MorsGames)",
+        "Off or On (Luigi jumps higher and can flutter, the Toads are lighter and faster, Wario is heavier, Waluigi is a bit of both; in a room the host's rule decides; an idea from sm64coopdx)",
         "Off or On (the HUD in its original 4:3 place instead of at the edges of the wide screen)",
         "Off or On (the health meter stays on screen even when it is full; an idea from SM64 Plus by MorsGames)",
         "Off or On (no lives, coins, stars or health on screen; the pause screen still shows them; an idea from SM64 Plus by MorsGames)",
+        "Off or On (message boxes open, turn their pages and close faster; the text itself is the same)",
         NULL,
     };
     static const char *const sBindComment[NUM_BINDS] = {
@@ -1507,7 +1598,7 @@ void psp_options_save_file(const char *filename) {
     {
         /* one section per Options tab (Graphics, TV, Packs, Audio, Controls, Gameplay, Multiplayer). Loading does not depend on the section
          * (an older file, with everything under [Graphics], still loads), except for [Gameplay]: see psp_cfg_line. */
-        static const u8 sGfxRows[] = { OPT_FPSCAP, OPT_PACING, OPT_SHOWFPS, OPT_OBJDIST, OPT_FARDIST, OPT_CULLOBJ };
+        static const u8 sGfxRows[] = { OPT_FPSCAP, OPT_PACING, OPT_SHOWFPS, OPT_OBJDIST, OPT_FARDIST, OPT_CULLOBJ, OPT_SCREEN43 };
         static const u8 sTvRows[] = { OPT_TVOUT, OPT_TVASPECT, OPT_TVAREA, OPT_TVAREAY, OPT_TVSHIFT };
         for (i = 0; i < (int) sizeof(sGfxRows); i++) {
             psp_cfg_put(f, sRowKey[sGfxRows[i]], psp_opt_texts(sGfxRows[i])[sVal[sGfxRows[i]]], sComment[sGfxRows[i]]);
@@ -1535,10 +1626,19 @@ void psp_options_save_file(const char *filename) {
     }
     snprintf(num, sizeof(num), "%u", configDeadzone);
     psp_cfg_put(f, "stick_deadzone", num, "0 to 80 (how far the stick must move before it counts)");
+    {
+        static const u8 sCtrlRows[] = { OPT_STICKRESP, OPT_CAMINVX, OPT_CAMINVY, OPT_CAMCENTER, OPT_CAMSMOOTH }; /* (the menu's order) */
+        for (i = 0; i < (int) sizeof(sCtrlRows); i++) {
+            psp_cfg_put(f, sRowKey[sCtrlRows[i]], psp_opt_texts(sCtrlRows[i])[sVal[sCtrlRows[i]]], sComment[sCtrlRows[i]]);
+        }
+    }
     fprintf(f, "\n[Gameplay]\n"
                "# All Off is the original game. In a Multiplayer room the room's rules decide instead.\n");
-    for (i = OPT_GP_STAR; i <= OPT_GP_NOHUD; i++) {
-        psp_cfg_put(f, sRowKey[i], psp_opt_texts(i)[sVal[i]], sComment[i]);
+    for (i = 0; i < (int) sizeof(sPgGameplay) + (int) sizeof(sPgDisplay); i++) { /* (the menu's order: Gameplay, then the HUD page) */
+        const int row = (i < (int) sizeof(sPgGameplay)) ? sPgGameplay[i] : sPgDisplay[i - (int) sizeof(sPgGameplay)];
+        if (OPT_IS_GP(row)) {
+            psp_cfg_put(f, sRowKey[row], psp_opt_texts(row)[sVal[row]], sComment[row]);
+        }
     }
 #if PSP_NETPLAY
     {
@@ -1548,8 +1648,9 @@ void psp_options_save_file(const char *filename) {
             "Weak, Normal or Too much (how far a hit from the other player throws you)",
             "Leave Level, Stay in Level or Non-Stop (what happens after a star: the normal exit, a dance and you stay, or no dance at all)",
             "Off or On (a player who dies floats to the other one in a bubble and comes back when it is popped)",
-            "Off or On (no Lakitu opening when a new file is started in a room)",
-            "Off or On (START also pauses in the air, through doors and in first person)",
+            "Off or On (no opening and no Bowser message at the castle door when a new file is started in a room)",
+            "Off or On (START also pauses at doors, in fade-ins and in scenes like a star dance; never with a message open)",
+            "Off or On (each character moves a bit differently: Luigi jumps higher, the Toads are faster, Wario is heavier; an idea from sm64coopdx)",
         };
         fprintf(f, "\n[Multiplayer]\n");
         psp_cfg_put(f, sRowKey[OPT_NETCHAR], psp_opt_texts(OPT_NETCHAR)[sVal[OPT_NETCHAR]], sComment[OPT_NETCHAR]);
@@ -2029,10 +2130,16 @@ static const char *const sTrDescHs[PSP_NP_SET_COUNT][LANG_COUNT] = {
        "Was passiert, wenn einer einen Stern holt.", "スターヲ トッタアト"),
     TR("A player who dies floats in a bubble until the other one frees them.", "Un joueur mort flotte dans une bulle jusqu'à ce que l'autre le libère.",
        "Wer stirbt, schwebt in einer Blase, bis der andere ihn befreit.", "ヤラレタラ バブルデ マツ"),
-    TR("New files start without Lakitu's opening.", "Les nouveaux fichiers commencent sans l'intro de Lakitu.", "Neue Dateien starten ohne Lakitus Intro.",
-       "オープニングヲ トバス"),
-    TR("START pauses at any moment, even in the air.", "START met en pause à tout moment, même en l'air.", "START pausiert jederzeit, auch in der Luft.",
-       "イツデモ ポーズ デキル"),
+    TR("New files start without the opening and without Bowser's message at the castle door.",
+       "Les nouveaux fichiers commencent sans l'intro ni le message de Bowser à la porte du château.",
+       "Neue Dateien starten ohne Intro und ohne Bowsers Nachricht an der Schlosstür.", "オープニングト クッパノ メッセージヲ トバス"),
+    TR("START also pauses at doors, in fade-ins and in scenes like a star dance.",
+       "START met aussi en pause aux portes, pendant les fondus et les scènes comme la danse de l'étoile.",
+       "START pausiert auch an Türen, bei Einblendungen und in Szenen wie dem Sternentanz.", "ドアヤ デモノ トチュウデモ ポーズ デキル"),
+    TR("Each character moves a bit differently: Luigi jumps higher, the Toads are faster, Wario is heavier.",
+       "Chaque perso bouge un peu différemment : Luigi saute plus haut, les Toad sont plus rapides, Wario est plus lourd.",
+       "Jede Figur bewegt sich etwas anders: Luigi springt höher, die Toads sind schneller, Wario ist schwerer.",
+       "キャラゴトニ ウゴキガ スコシ チガウ"),
 };
 #endif
 static const char *const sTrDescVol[LANG_COUNT] = TR("100 is the game's original loudness.", "100 = le volume d'origine du jeu.",
@@ -2056,6 +2163,30 @@ static const struct { u8 row; const char *t[LANG_COUNT]; } sDesc[] = {
                       "Vertical ignore aussi les objets au-dessus ou en dessous de la vue (plus rapide). Original : seulement sur les côtés.",
                       "Vertikal lässt auch Objekte über oder unter dem Bild weg (schneller). Original: nur seitlich.",
                       "スイチョク ハ ウエト シタノ ミエナイ モノモ カカナイ") },
+    { OPT_SCREEN43, TR("4:3 shows the original N64 view with black bars at the sides. With the TV on, TV Aspect is used.",
+                       "4:3 montre la vue N64 d'origine avec des bandes noires. Avec la TV, c'est Format TV qui compte.",
+                       "4:3 zeigt das N64-Originalbild mit schwarzen Balken. Mit TV gilt das TV-Format.",
+                       "4:3 ハ N64ノ ガメンデ リョウハシガ クロク ナル  TVデハ TVヒリツヲ ツカウ") },
+    { OPT_CAMINVX, TR("C-Left and C-Right turn the camera the other way, and so does the stick in the C-Up view.",
+                      "C-Gauche et C-Droite tournent la caméra dans l'autre sens, comme le stick en vue C-Haut.",
+                      "C-Links und C-Rechts drehen die Kamera andersherum, ebenso der Stick in der C-Oben-Ansicht.",
+                      "Cヒダリト Cミギデ カメラガ ギャクニ マワル") },
+    { OPT_CAMINVY, TR("Up and down are swapped when you look around in the C-Up view.",
+                      "Haut et bas sont inversés quand tu regardes autour en vue C-Haut.",
+                      "Oben und unten sind vertauscht, wenn du dich in der C-Oben-Ansicht umsiehst.",
+                      "Cウエノ シテンデ ウエト シタガ ギャクニ ナル") },
+    { OPT_CAMCENTER, TR("Triangle puts the camera behind Mario. Not when the camera is fixed.",
+                        "Triangle place la caméra derrière Mario. Pas quand la caméra est fixe.",
+                        "Dreieck stellt die Kamera hinter Mario. Nicht bei fester Kamera.",
+                        "サンカクデ カメラガ マリオノ ウシロニ マワル") },
+    { OPT_CAMSMOOTH, TR("Holding C-Left or C-Right turns the camera smoothly instead of in steps.",
+                        "Maintenir C-Gauche ou C-Droite tourne la caméra en douceur au lieu de par crans.",
+                        "C-Links oder C-Rechts halten dreht die Kamera gleichmäßig statt in Stufen.",
+                        "Cヒダリ Cミギヲ オシツヅケルト ナメラカニ マワル") },
+    { OPT_STICKRESP, TR("Precise: Mario runs at full speed only with the stick pushed almost all the way, so small moves are easier.",
+                        "Précis : Mario ne court à fond qu'avec le stick presque au bout, les petits pas sont plus faciles.",
+                        "Präzise: Mario rennt erst mit fast ganz gedrücktem Stick voll, kleine Schritte gehen leichter.",
+                        "セイミツ ハ スティックヲ タオシキルト ハシル") },
     { OPT_GP_HUD43, TR("Keeps the HUD (lives, coins, stars) in a 4:3 frame, as on the N64, instead of at the screen edges.",
                        "Garde le HUD (vies, pièces, étoiles) dans un cadre 4:3 comme sur N64, au lieu des bords de l'écran.",
                        "Hält das HUD (Leben, Münzen, Sterne) in einem 4:3-Rahmen wie auf dem N64 statt am Bildrand.",
@@ -2064,13 +2195,17 @@ static const struct { u8 row; const char *t[LANG_COUNT]; } sDesc[] = {
                        "Die Energieanzeige bleibt auch voll sichtbar.", "パワーメーターヲ イツモ ヒョウジ") },
     { OPT_GP_NOHUD, TR("Hides lives, coins, stars and health while you play.", "Cache vies, pièces, étoiles et énergie en jeu.",
                        "Blendet Leben, Münzen, Sterne und Energie im Spiel aus.", "プレイチュウ HUDヲ ケス") },
+    { OPT_GP_FASTTEXT, TR("Message boxes open, turn their pages and close faster. The text is the same.",
+                          "Les messages s'ouvrent, défilent et se ferment plus vite. Le texte ne change pas.",
+                          "Textfenster öffnen, blättern und schließen schneller. Der Text bleibt gleich.",
+                          "メッセージガ ハヤク ヒラキ ハヤク トジル") },
     { OPT_SHOWFPS, TR("Shows the frames per second in a corner of the screen.", "Affiche les images par seconde dans un coin de l'écran.",
                       "Zeigt die Bilder pro Sekunde in einer Bildecke an.", "FPSヲ ガメンノ スミニ ヒョウジ") },
     { ROW_TVPAGE, TR("The picture on a TV through the video cable (PSP-2000 / 3000). Opens with the cable plugged in.",
                      "L'image sur une TV avec le câble vidéo (PSP-2000 / 3000). S'ouvre avec le câble branché.",
                      "Das Bild über das Videokabel auf dem Fernseher (PSP-2000 / 3000). Geht mit eingestecktem Kabel auf.",
                      "ビデオケーブルデ TVニ ウツス (PSP-2000 / 3000)") },
-    { OPT_TVOUT, TR("Off keeps the picture on the PSP. 480p needs a component cable; 240p and 480i also work with AV.",
+    { OPT_TVOUT, TR("Off keeps the picture on the PSP. 480p needs a component cable. 240p and 480i also work with AV.",
                     "Non : image sur la PSP. 480p demande un câble composante, 240p et 480i marchent aussi en AV.",
                     "Aus: Bild auf der PSP. 480p braucht ein Komponentenkabel, 240p und 480i gehen auch mit AV.",
                     "オフデ PSPニ ヒョウジ  480pハ コンポーネントケーブル") },
@@ -2092,13 +2227,18 @@ static const struct { u8 row; const char *t[LANG_COUNT]; } sDesc[] = {
     { ROW_DEAD, TR("How far the stick must move before Mario does. Raise it if Mario moves by himself.",
                    "Distance avant que le stick ne réagisse. Augmente-la si Mario bouge tout seul.",
                    "Wie weit der Stick sich bewegen muss. Erhöhen, wenn Mario von selbst läuft.", "マリオガ カッテニ ウゴクナラ オオキク") },
-    { OPT_GP_STAR, TR("After getting a star you stay in the level instead of going back to the castle.",
-                      "Après une étoile, tu restes dans le niveau au lieu de revenir au château.",
-                      "Nach einem Stern bleibst du im Level, statt zum Schloss zurückzukehren.", "スターヲ トッテモ コースニ ノコル") },
-    { OPT_GP_PAUSE, TR("You can also pause in mid-air, in doors and in cutscenes.", "Pause possible aussi en l'air, aux portes et pendant les cinématiques.",
-                       "Pausieren auch in der Luft, an Türen und in Zwischenszenen.", "ジャンプチュウヤ ドアデモ ポーズ デキル") },
-    { OPT_GP_INTRO, TR("A new file starts without Lakitu's opening and Peach's letter.", "Un nouveau fichier commence sans l'intro de Lakitu ni la lettre de Peach.",
-                       "Eine neue Datei beginnt ohne Lakitus Intro und Peachs Brief.", "アタラシイ ファイルデ オープニングヲ トバス") },
+    { OPT_GP_STAR, TR("After getting a star you stay in the level instead of going back to the castle. Not in Bowser's levels.",
+                      "Après une étoile, tu restes dans le niveau au lieu de revenir au château. Pas chez Bowser.",
+                      "Nach einem Stern bleibst du im Level, statt zum Schloss zurückzukehren. Nicht bei Bowser.",
+                      "スターヲ トッテモ コースニ ノコル (クッパノ コースイガイ)") },
+    { OPT_GP_PAUSE, TR("START also pauses while Mario goes through a door, in fade-ins and in scenes like a star dance.",
+                       "START met aussi en pause quand Mario passe une porte, pendant les fondus et les scènes comme la danse de l'étoile.",
+                       "START pausiert auch, wenn Mario durch eine Tür geht, bei Einblendungen und in Szenen wie dem Sternentanz.",
+                       "ドアヤ スターノ ダンスノ トチュウデモ ポーズ デキル") },
+    { OPT_GP_INTRO, TR("A new file starts without Peach's letter, Lakitu's opening and Bowser's message at the castle door.",
+                       "Un nouveau fichier commence sans la lettre de Peach, l'intro de Lakitu ni le message de Bowser à la porte.",
+                       "Eine neue Datei beginnt ohne Peachs Brief, Lakitus Intro und Bowsers Nachricht an der Tür.",
+                       "アタラシイ ファイルデ オープニングト クッパノ メッセージヲ トバス") },
     { OPT_GP_EXIT, TR("Exit Course is on the pause screen at any moment, not only standing still.",
                       "Quitter le niveau est à la pause à tout moment, pas seulement à l'arrêt.",
                       "Level verlassen gibt es in der Pause jederzeit, nicht nur im Stand.", "イツデモ ポーズカラ コースヲ デラレル") },
@@ -2108,6 +2248,26 @@ static const struct { u8 row; const char *t[LANG_COUNT]; } sDesc[] = {
                         "Tiefe Stürze schaden Mario nicht.", "タカイトコロカラ オチテモ ダメージナシ") },
     { OPT_GP_LIVES, TR("Losing a life never lowers the count, so there is no Game Over.", "Perdre une vie ne baisse plus le compteur : pas de Game Over.",
                        "Leben gehen nie verloren, also kein Game Over.", "ザンキガ ヘラナイ") },
+    { OPT_GP_BOUNCE, TR("Hold A when you land on an enemy to bounce higher. Not in rooms.",
+                        "Maintiens A en sautant sur un ennemi pour rebondir plus haut. Pas en multijoueur.",
+                        "Halte A beim Sprung auf einen Gegner, um höher zu springen. Nicht in Räumen.",
+                        "テキヲ フムトキ Aヲ オスト タカク ハネル") },
+    { OPT_GP_HANG, TR("Mario hangs from ceiling grates without holding A and moves faster. A or B lets go. Not in rooms.",
+                      "Mario reste suspendu aux grilles sans tenir A et avance plus vite. A ou B pour lâcher. Pas en multijoueur.",
+                      "Mario hängt ohne A zu halten an Deckengittern und hangelt schneller. A oder B lässt los. Nicht in Räumen.",
+                      "Aヲ オサナクテモ ブラサガリ ハヤク ウゴク") },
+    { OPT_GP_SWIM, TR("Holding A keeps Mario doing fast strokes instead of slowing to a kick. Not in rooms.",
+                      "Tenir A fait nager Mario par brasses rapides au lieu de ralentir. Pas en multijoueur.",
+                      "A halten lässt Mario schnell weiterschwimmen statt langsamer zu werden. Nicht in Räumen.",
+                      "Aヲ オシツヅケルト ハヤク オヨギツヅケル") },
+    { OPT_GP_SKIPACT, TR("A course starts at the first star you don't have yet. With all six, you pick as usual. Not in rooms.",
+                         "Un niveau commence à la première étoile manquante. Avec les six, tu choisis comme d'habitude. Pas en multijoueur.",
+                         "Ein Level startet beim ersten fehlenden Stern. Mit allen sechs wählst du wie gewohnt. Nicht in Räumen.",
+                         "マダ トッテイナイ スターカラ ハジマル") },
+    { OPT_GP_MOVESET, TR("Luigi jumps higher and can flutter, the Toads are faster, Wario is heavier. In rooms the host decides.",
+                         "Luigi saute plus haut et plane un peu, les Toad sont plus rapides, Wario plus lourd. En multijoueur, l'hôte décide.",
+                         "Luigi springt höher und flattert, die Toads sind schneller, Wario ist schwerer. In Räumen entscheidet der Host.",
+                         "キャラゴトニ ウゴキガ スコシ チガウ") },
     { ROW_PACK0, TR("The game's own textures, with no pack.", "Les textures du jeu, sans pack.", "Die Originaltexturen, ohne Paket.", "パックヲ ツカワナイ") },
     { OPT_NETCHAR, TR("Who you play as in the room. Two players can't be the same character.",
                       "Ton personnage dans la partie. Deux joueurs ne peuvent pas avoir le même.",
@@ -3595,6 +3755,9 @@ static int psp_opt_input(struct Controller *c) {
                     sValShake = 1.0f; /* the new value hops */
                 } else {
                     sRowShake = 1.0f; /* the first / last value (or one that can't be picked now): the row shakes */
+                    if (sTimeX == 0 && row != OPT_TVOUT) {
+                        play_sound(SOUND_MENU_CAMERA_BUZZ, gDefaultSoundArgs); /* the same buzz as the first / last page (once per press, not while held; TV Output plays its own) */
+                    }
                 }
             }
         }

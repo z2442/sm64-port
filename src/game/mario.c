@@ -35,6 +35,7 @@
 #include "save_file.h"
 #include "sound_init.h"
 #include "thread6.h"
+#include "psp_options.h"
 
 u32 unused80339F10;
 s8 filler80339F1C[20];
@@ -763,6 +764,49 @@ void set_steep_jump_action(struct MarioState *m) {
     drop_and_set_mario_action(m, ACT_STEEP_JUMP, 0);
 }
 
+/* Character Movesets (Gameplay page, and the host's rule in a room; an idea from sm64coopdx, written for this port with its own values): each
+ * character moves a bit differently. Only this console's Mario uses it: in a room each console simulates its own player and sends the result, so
+ * the other console just shows it. Nothing here is new memory or a new action: the original jumps get a different height, the run a different top
+ * speed, and Luigi's flutter is a slower fall while A is held in a jump. Mario keeps the original moves. */
+struct PspMoveset {
+    f32 jump;   /* jump height factor on the first speed of the original jumps */
+    f32 run;    /* factor on the walking / running target speed */
+    u8 flutter; /* holding A while falling in a jump slows the fall for a moment, once per jump */
+};
+static const struct PspMoveset sPspMovesets[PSP_CHAR_COUNT] = {
+    { 1.00f, 1.00f, 0 }, /* Mario */
+    { 1.10f, 1.00f, 1 }, /* Luigi: higher jumps and a flutter */
+    { 0.97f, 1.08f, 0 }, /* Blue Toad: faster, lower jumps */
+    { 0.97f, 1.08f, 0 }, /* Yellow Toad */
+    { 1.05f, 1.02f, 0 }, /* Waluigi: a bit of both */
+    { 0.97f, 0.97f, 0 }, /* Wario: heavier */
+};
+#define PSP_FLUTTER_FRAMES 20
+static u8 sPspFlutterLeft; /* frames of flutter left in this jump */
+
+static const struct PspMoveset *psp_moveset(struct MarioState *m) {
+    if (m != gMarioState || gPspLocalChar >= PSP_CHAR_COUNT || gPspLocalChar == PSP_CHAR_MARIO || !psp_opt_gp(PSP_GP_MOVESET)) {
+        return NULL;
+    }
+    return &sPspMovesets[gPspLocalChar];
+}
+
+f32 psp_moveset_run_scale(struct MarioState *m) {
+    const struct PspMoveset *ms = psp_moveset(m);
+    return ms != NULL ? ms->run : 1.0f;
+}
+
+void psp_moveset_flutter(struct MarioState *m) {
+    const struct PspMoveset *ms = psp_moveset(m);
+    if (ms != NULL && ms->flutter && sPspFlutterLeft != 0 && m->vel[1] < 0.0f && (m->input & INPUT_A_DOWN)) {
+        sPspFlutterLeft--;
+        m->vel[1] += 2.5f; /* (the air step then takes 4 off: the fall slows to 1.5 a frame) */
+        if (m->vel[1] > 0.0f) {
+            m->vel[1] = 0.0f;
+        }
+    }
+}
+
 /**
  * Sets Mario's vertical speed from his forward speed.
  */
@@ -889,6 +933,18 @@ static u32 set_mario_action_airborne(struct MarioState *m, u32 action, u32 actio
         case ACT_JUMP_KICK:
             m->vel[1] = 20.0f;
             break;
+    }
+
+    switch (action) { /* Character Movesets: the jumps Mario makes on purpose (see psp_moveset) */
+        case ACT_JUMP: case ACT_HOLD_JUMP: case ACT_DOUBLE_JUMP: case ACT_TRIPLE_JUMP: case ACT_BACKFLIP: case ACT_SIDE_FLIP:
+        case ACT_LONG_JUMP: case ACT_WALL_KICK_AIR: case ACT_TOP_OF_POLE_JUMP: {
+            const struct PspMoveset *ms = psp_moveset(m);
+            if (ms != NULL) {
+                m->vel[1] *= ms->jump;
+            }
+            sPspFlutterLeft = PSP_FLUTTER_FRAMES;
+            break;
+        }
     }
 
     m->peakHeight = m->pos[1];

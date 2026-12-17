@@ -45,9 +45,10 @@ enum {
     PSP_NP_SET_BUBBLE,    /* 0 off, 1 on (bubble on death) */
     PSP_NP_SET_SKIPINTRO, /* 0 off, 1 on (no Lakitu opening on a new file) */
     PSP_NP_SET_PAUSEANY,  /* 0 off, 1 on (START pauses in the air, through doors, in first person...: sm64coopdx's Pause Anywhere) */
+    PSP_NP_SET_MOVESETS,  /* 0 off, 1 on (each character moves a bit differently: an idea from sm64coopdx, see mario.c psp_moveset) */
     PSP_NP_SET_COUNT
 };
-#define PSP_NP_SET_DEFAULTS ((1u << 0) | (2u << 4) | (1u << 8) | (0u << 12) | (1u << 16) | (0u << 20) | (0u << 24)) /* (as vanilla as it gets: the intro plays) */
+#define PSP_NP_SET_DEFAULTS ((1u << 0) | (2u << 4) | (1u << 8) | (0u << 12) | (1u << 16) | (0u << 20) | (0u << 24) | (0u << 28)) /* (as vanilla as it gets: the intro plays) */
 unsigned int psp_options_np_host_settings(void); /* game/psp_options.c: the host settings chosen on the file select */
 
 /* Why a room ended (psp_np_hud_room_ended shows it as sm64coopdx's "Disconnected: ..." notices). */

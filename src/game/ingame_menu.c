@@ -135,6 +135,15 @@ u8 gMenuHoldKeyTimer = 0;
 s32 gDialogResponse = 0;
 
 
+/* Fast Text (HUD page): the box opens, turns its pages and closes in bigger steps. Chosen when a box starts opening and kept until it has closed, so
+ * changing the option never leaves a box between two step sizes (each one reaches exactly the original end values). */
+static u8 sDialogFast;
+#define DLG_OPEN_ROT_STEP (sDialogFast ? 15.0f : (gDialogBoxType == DIALOG_TYPE_ROTATE ? 7.5f : 10.0f))
+#define DLG_OPEN_SCALE_STEP (sDialogFast ? 3.0f : (gDialogBoxType == DIALOG_TYPE_ROTATE ? 1.5f : 2.0f))
+#define DLG_CLOSE_ROT_STEP (sDialogFast ? 15.0f : 10.0f)
+#define DLG_CLOSE_SCALE_STEP (sDialogFast ? 3.0f : 2.0f)
+#define DLG_SCROLL_STEP(lines) ((lines) * (sDialogFast ? 4 : 2))
+
 static Gfx *sInterpolatedDialogOffsetPos;
 static f32 sInterpolatedDialogOffset;
 static Gfx *sInterpolatedDialogRotationPos;
@@ -1173,11 +1182,11 @@ void render_dialog_box_type(struct DialogEntry *dialog, s8 linesPerBox) {
             if (gDialogBoxState == DIALOG_STATE_OPENING || gDialogBoxState == DIALOG_STATE_CLOSING) {
                 sInterpolatedDialogRotationPos = gDisplayListHead;
                 if (gDialogBoxState == DIALOG_STATE_OPENING) {
-                    sInterpolatedDialogScale = gDialogBoxScale - 1.5f / 2; /* opening: scale -1.5 and rotation -7.5 per tick */
-                    sInterpolatedDialogRotation = gDialogBoxOpenTimer - 7.5f / 2;
+                    sInterpolatedDialogScale = gDialogBoxScale - DLG_OPEN_SCALE_STEP / 2; /* opening: scale -1.5 and rotation -7.5 per tick */
+                    sInterpolatedDialogRotation = gDialogBoxOpenTimer - DLG_OPEN_ROT_STEP / 2;
                 } else {
-                    sInterpolatedDialogScale = gDialogBoxScale + 2 / 2;
-                    sInterpolatedDialogRotation = gDialogBoxOpenTimer + 10.0f / 2; /* closing: scale +2 and rotation +10 per tick */
+                    sInterpolatedDialogScale = gDialogBoxScale + DLG_CLOSE_SCALE_STEP / 2;
+                    sInterpolatedDialogRotation = gDialogBoxOpenTimer + DLG_CLOSE_ROT_STEP / 2; /* closing: scale +2 and rotation +10 per tick */
                 }
                 create_dl_scale_matrix(MENU_MTX_NOPUSH, 1.0 / gDialogBoxScale, 1.0 / gDialogBoxScale, 1.0f);
                 // convert the speed into angle
@@ -1189,9 +1198,9 @@ void render_dialog_box_type(struct DialogEntry *dialog, s8 linesPerBox) {
             if (gDialogBoxState == DIALOG_STATE_OPENING || gDialogBoxState == DIALOG_STATE_CLOSING) {
                 sInterpolatedDialogZoomPos = gDisplayListHead;
                 if (gDialogBoxState == DIALOG_STATE_OPENING) {
-                    sInterpolatedDialogScale = gDialogBoxScale - 2 / 2;
+                    sInterpolatedDialogScale = gDialogBoxScale - DLG_OPEN_SCALE_STEP / 2;
                 } else {
-                    sInterpolatedDialogScale = gDialogBoxScale + 2 / 2;
+                    sInterpolatedDialogScale = gDialogBoxScale + DLG_CLOSE_SCALE_STEP / 2;
                 }
                 create_dl_translation_matrix(MENU_MTX_NOPUSH, 65.0 - (65.0 / gDialogBoxScale),
                                               (40.0 / gDialogBoxScale) - 40, 0);
@@ -1293,11 +1302,11 @@ void render_generic_dialog_char_at_pos(struct DialogEntry *dialog, s16 x, s16 y,
         struct EuDlgRect *r = &sEuDlgRects[sEuDlgRectCount];
 
         if (gDialogBoxState == DIALOG_STATE_OPENING) {
-            scaleB -= (gDialogBoxType == DIALOG_TYPE_ROTATE) ? 0.75f : 1.0f;
+            scaleB -= DLG_OPEN_SCALE_STEP / 2;
         } else if (gDialogBoxState == DIALOG_STATE_CLOSING) {
-            scaleB += 1.0f;
+            scaleB += DLG_CLOSE_SCALE_STEP / 2;
         } else {
-            yB -= dialog->linesPerBox; /* page scroll: gDialogY already has the offset subtracted; half a step more = linesPerBox */
+            yB -= DLG_SCROLL_STEP(dialog->linesPerBox) / 2; /* page scroll: gDialogY already has the offset subtracted; half a step more */
         }
         eu_dialog_char_rect(dialog, scaleB, x, yB, &r->ulx, &r->uly, &r->lrx, &r->lry);
         r->pos = rectPos;
@@ -1547,7 +1556,7 @@ void handle_dialog_text_and_pages(s8 colorMode, struct DialogEntry *dialog, s8 l
 #ifdef VERSION_EU
         gDialogY -= gDialogScrollOffsetY;
 #else
-        sInterpolatedDialogOffset = gDialogScrollOffsetY + dialog->linesPerBox;
+        sInterpolatedDialogOffset = gDialogScrollOffsetY + DLG_SCROLL_STEP(dialog->linesPerBox) / 2;
         sInterpolatedDialogOffsetPos = gDisplayListHead;
         create_dl_translation_matrix(MENU_MTX_NOPUSH, 0, (f32) gDialogScrollOffsetY, 0);
 #endif
@@ -2032,15 +2041,11 @@ void render_dialog_entries(void) {
             if (gDialogBoxOpenTimer == DEFAULT_DIALOG_BOX_ANGLE) {
                 play_dialog_sound(gDialogID);
                 play_sound(SOUND_MENU_MESSAGE_APPEAR, gDefaultSoundArgs);
+                sDialogFast = psp_opt_gp(PSP_GP_FASTTEXT) ? 1 : 0;
             }
 
-            if (gDialogBoxType == DIALOG_TYPE_ROTATE) {
-                gDialogBoxOpenTimer -= 7.5;
-                gDialogBoxScale -= 1.5;
-            } else {
-                gDialogBoxOpenTimer -= 10.0;
-                gDialogBoxScale -= 2.0;
-            }
+            gDialogBoxOpenTimer -= DLG_OPEN_ROT_STEP; /* (originally 7.5 / 1.5 for the black box, 10 / 2 for the white one) */
+            gDialogBoxScale -= DLG_OPEN_SCALE_STEP;
 
             if (gDialogBoxOpenTimer == 0.0f) {
                 gDialogBoxState = DIALOG_STATE_VERTICAL;
@@ -2068,7 +2073,7 @@ void render_dialog_entries(void) {
 #endif
             break;
         case DIALOG_STATE_HORIZONTAL:
-            gDialogScrollOffsetY += dialog->linesPerBox * 2;
+            gDialogScrollOffsetY += DLG_SCROLL_STEP(dialog->linesPerBox);
 
             if (gDialogScrollOffsetY >= dialog->linesPerBox * DIAG_VAL1) {
                 gDialogTextPos = gLastDialogPageStrPos;
@@ -2080,7 +2085,8 @@ void render_dialog_entries(void) {
 #endif
             break;
         case DIALOG_STATE_CLOSING:
-            if (gDialogBoxOpenTimer == 20.0f) {
+            /* (with Fast Text the timer goes 0, 15, 30...: 30 is its tick for what the original does at 20) */
+            if (sDialogFast ? (gDialogBoxOpenTimer >= 20.0f && gDialogBoxOpenTimer < 35.0f) : (gDialogBoxOpenTimer == 20.0f)) {
                 level_set_transition(0, 0);
                 play_sound(SOUND_MENU_MESSAGE_DISAPPEAR, gDefaultSoundArgs);
 
@@ -2091,8 +2097,8 @@ void render_dialog_entries(void) {
                 gDialogResponse = gDialogLineNum;
             }
 
-            gDialogBoxOpenTimer = gDialogBoxOpenTimer + 10.0f;
-            gDialogBoxScale = gDialogBoxScale + 2.0f;
+            gDialogBoxOpenTimer = gDialogBoxOpenTimer + DLG_CLOSE_ROT_STEP;
+            gDialogBoxScale = gDialogBoxScale + DLG_CLOSE_SCALE_STEP;
 
             if (gDialogBoxOpenTimer == DEFAULT_DIALOG_BOX_ANGLE) {
                 gDialogBoxState = DIALOG_STATE_OPENING;

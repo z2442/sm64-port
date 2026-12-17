@@ -4,8 +4,11 @@
 #include <pspctrl.h>
 #include <ultra64.h>
 
+#include <math.h>
 #include "controller_api.h"
 #include "../configfile.h"
+
+extern int gPspOptStickResp; /* game/psp_options.c: Stick Response, 0 = Original, 1 = Precise */
 
 /* PSP physical state from the last sampling (read by the options menu to navigate and to assign buttons without depending on the mapping).
  * Stick: -128..127, up and right positive. */
@@ -46,8 +49,24 @@ static void controller_psp_read(OSContPad *pad) {
     uint32_t magnitude_sq = (uint32_t)(stickH * stickH) + (uint32_t)(stickV * stickV);
 
     if (magnitude_sq > (uint32_t)(configDeadzone * configDeadzone)) {
-        pad->stick_x = stickH;
-        pad->stick_y = stickV;
+        if (gPspOptStickResp) {
+            /* Stick Response "Precise": the game runs at full speed from a push of about 70 (of 127), so on the PSP's short stick most of its
+             * travel is already a full run. Here the push past the dead zone is spread over the stick's whole travel instead (up to 120, where
+             * every PSP stick still gets), in the same direction: walking and tiptoeing get more room, a full push still runs. Starting at 12
+             * keeps a small diagonal push above the game's own 8 per axis, so the first step past the dead zone always moves Mario. */
+            const float mag = sqrtf((float) magnitude_sq);
+            const float dz = (float) configDeadzone;
+            const float span = (120.0f - dz > 16.0f) ? 120.0f - dz : 16.0f;
+            float out = 12.0f + (mag - dz) * (60.0f / span);
+            if (out > 80.0f) {
+                out = 80.0f;
+            }
+            pad->stick_x = (s8) ((float) stickH * (out / mag));
+            pad->stick_y = (s8) ((float) stickV * (out / mag));
+        } else {
+            pad->stick_x = stickH;
+            pad->stick_y = stickV;
+        }
     }
 
     if (data.Buttons & configKeyStart)

@@ -347,10 +347,24 @@ s32 perform_hanging_step(struct MarioState *m, Vec3f nextPos) {
     return HANG_NONE;
 }
 
+/* Improved Hanging (Gameplay page; an idea from SM64 Plus by MorsGames, written for this port): once Mario holds on to a ceiling grate he stays
+ * there without A held, A or B lets go (Z still ground pounds), and he moves along it twice as fast. Only this console's Mario and only outside a
+ * room (psp_opt_gp gives 0 there). */
+static s32 psp_hang_improved(struct MarioState *m) {
+    return m == gMarioState && psp_opt_gp(PSP_GP_HANG);
+}
+
+static s32 psp_hang_let_go(struct MarioState *m) {
+    if (psp_hang_improved(m)) {
+        return (m->input & (INPUT_A_PRESSED | INPUT_B_PRESSED)) != 0;
+    }
+    return !(m->input & INPUT_A_DOWN);
+}
+
 s32 update_hang_moving(struct MarioState *m) {
     s32 stepResult;
     Vec3f nextPos;
-    f32 maxSpeed = 4.0f;
+    f32 maxSpeed = psp_hang_improved(m) ? 8.0f : 4.0f;
 
     m->forwardVel += 1.0f;
     if (m->forwardVel > maxSpeed) {
@@ -402,7 +416,7 @@ s32 act_start_hanging(struct MarioState *m) {
         return set_mario_action(m, ACT_HANGING, 0);
     }
 
-    if (!(m->input & INPUT_A_DOWN)) {
+    if (psp_hang_let_go(m)) {
         return set_mario_action(m, ACT_FREEFALL, 0);
     }
 
@@ -431,7 +445,7 @@ s32 act_hanging(struct MarioState *m) {
         return set_mario_action(m, ACT_HANG_MOVING, m->actionArg);
     }
 
-    if (!(m->input & INPUT_A_DOWN)) {
+    if (psp_hang_let_go(m)) {
         return set_mario_action(m, ACT_FREEFALL, 0);
     }
 
@@ -455,7 +469,7 @@ s32 act_hanging(struct MarioState *m) {
 }
 
 s32 act_hang_moving(struct MarioState *m) {
-    if (!(m->input & INPUT_A_DOWN)) {
+    if (psp_hang_let_go(m)) {
         return set_mario_action(m, ACT_FREEFALL, 0);
     }
 
@@ -467,13 +481,17 @@ s32 act_hang_moving(struct MarioState *m) {
         return set_mario_action(m, ACT_FREEFALL, 0);
     }
 
-    if (m->actionArg & 1) {
+    if (psp_hang_improved(m)) {
+        /* twice the speed, so the hands move twice as fast too */
+        set_mario_anim_with_accel(m, (m->actionArg & 1) ? MARIO_ANIM_MOVE_ON_WIRE_NET_RIGHT : MARIO_ANIM_MOVE_ON_WIRE_NET_LEFT, 0x20000);
+    } else if (m->actionArg & 1) {
         set_mario_animation(m, MARIO_ANIM_MOVE_ON_WIRE_NET_RIGHT);
     } else {
         set_mario_animation(m, MARIO_ANIM_MOVE_ON_WIRE_NET_LEFT);
     }
 
-    if (m->marioObj->header.gfx.unk38.animFrame == 12) {
+    if (m->marioObj->header.gfx.unk38.animFrame == 12
+        || (psp_hang_improved(m) && m->marioObj->header.gfx.unk38.animFrame == 13)) { /* (at twice the speed a frame can be skipped) */
         play_sound(SOUND_ACTION_HANGING_STEP, m->marioObj->header.gfx.cameraToObject);
 #ifdef VERSION_SH
         queue_rumble_data(5, 30);

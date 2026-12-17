@@ -16,6 +16,7 @@
 #include "behavior_data.h"
 #include "level_table.h"
 #include "thread6.h"
+#include "psp_options.h"
 
 #define MIN_SWIM_STRENGTH 160
 #define MIN_SWIM_SPEED 16.0f
@@ -536,7 +537,11 @@ static s32 act_breaststroke(struct MarioState *m) {
     }
 
     if (m->actionTimer >= 2) {
-        if (m->actionTimer < 6 && (m->input & INPUT_A_PRESSED)) {
+        /* Improved Swimming (Gameplay page; an idea from SM64 Plus by MorsGames, written for this port): A held counts as A pressed again in
+         * time, so holding A keeps chaining strokes instead of slowing to a flutter kick. Only this console's Mario and only outside a room
+         * (psp_opt_gp gives 0 there). */
+        if (m->actionTimer < 6
+            && ((m->input & INPUT_A_PRESSED) || (m == gMarioState && (m->input & INPUT_A_DOWN) && psp_opt_gp(PSP_GP_SWIM)))) {
             m->actionState = 1;
         }
 
@@ -662,7 +667,11 @@ static s32 act_hold_breaststroke(struct MarioState *m) {
     }
 
     if (m->actionTimer >= 2) {
-        if (m->actionTimer < 6 && (m->input & INPUT_A_PRESSED)) {
+        /* Improved Swimming (Gameplay page; an idea from SM64 Plus by MorsGames, written for this port): A held counts as A pressed again in
+         * time, so holding A keeps chaining strokes instead of slowing to a flutter kick. Only this console's Mario and only outside a room
+         * (psp_opt_gp gives 0 there). */
+        if (m->actionTimer < 6
+            && ((m->input & INPUT_A_PRESSED) || (m == gMarioState && (m->input & INPUT_A_DOWN) && psp_opt_gp(PSP_GP_SWIM)))) {
             m->actionState = 1;
         }
 

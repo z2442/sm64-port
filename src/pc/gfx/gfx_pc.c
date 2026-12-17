@@ -423,7 +423,7 @@ static unsigned long get_time(void) {
  * viewport center and the scissor already clips the raster. A triangle that only crosses a side/top/bottom edge of the
  * screen, with all its vertices in front of the camera (w > 0) and within PSP_GE_XY_GUARD times w of the center (NDC), is
  * sent as is (clipping in 3D does not change how attributes are interpolated). Whatever touches near/far or leaves the guard
- * is still clipped on the CPU. PSP_GE_XY_CLIP 0 goes back to clipping everything on the CPU. (Idea from ghurone/Sonic-R-PSP.) */
+ * is still clipped on the CPU, and the CPU clips the sides at the guard band too (NDCPlane), never at the screen edge. PSP_GE_XY_CLIP 0 goes back to clipping everything on the CPU. (Idea from ghurone/Sonic-R-PSP.) */
 #ifndef PSP_GE_XY_CLIP
 #define PSP_GE_XY_CLIP 1
 #endif
@@ -504,13 +504,19 @@ void gfx_clip_interpolate_vert(struct LoadedVertex* out, const struct  LoadedVer
 //	Copyright (C) 2002-2006 Nikolaus Gebhardt/Alten Thomas
 //
 //*****************************************************************************
+#if PSP_GE_XY_CLIP
+/* The sides at the guard band: the GE and the scissor do the rest (see the clipping in gfx_tri_core) */
+#define PSP_CLIP_XY PSP_GE_XY_GUARD
+#else
+#define PSP_CLIP_XY 1.f
+#endif
 static const float NDCPlane[6][4] __attribute__((aligned(16))) =
 {
 	{  0.f,  0.f,  1.f, -1.f },	// near
-	{  1.f,  0.f,  0.f, -1.f },	// left
-	{ -1.f,  0.f,  0.f, -1.f },	// right
-	{  0.f,  1.f,  0.f, -1.f },	// bottom
-	{  0.f, -1.f,  0.f, -1.f },	// top
+	{  1.f,  0.f,  0.f, -PSP_CLIP_XY },	// left
+	{ -1.f,  0.f,  0.f, -PSP_CLIP_XY },	// right
+	{  0.f,  1.f,  0.f, -PSP_CLIP_XY },	// bottom
+	{  0.f, -1.f,  0.f, -PSP_CLIP_XY },	// top
 	{  0.f,  0.f, -1.f, -1.f }	// far
 };
 
@@ -589,13 +595,18 @@ static uint32_t clipToHyperPlane( struct LoadedVertex *dest, const struct Loaded
 }
 
 /* Same as NDCPlane but with the sides at PSP_REC_XY_MARGIN (only while recording a frame 1, see sRejXY) */
+#if PSP_GE_XY_CLIP
+#define PSP_CLIP_XY_WIDE PSP_CLIP_XY /* (the guard band is wider than the margin) */
+#else
+#define PSP_CLIP_XY_WIDE PSP_REC_XY_MARGIN
+#endif
 static const float NDCPlaneWide[6][4] __attribute__((aligned(16))) =
 {
 	{  0.f,  0.f,  1.f, -1.f },	// near
-	{  1.f,  0.f,  0.f, -PSP_REC_XY_MARGIN },	// left
-	{ -1.f,  0.f,  0.f, -PSP_REC_XY_MARGIN },	// right
-	{  0.f,  1.f,  0.f, -PSP_REC_XY_MARGIN },	// bottom
-	{  0.f, -1.f,  0.f, -PSP_REC_XY_MARGIN },	// top
+	{  1.f,  0.f,  0.f, -PSP_CLIP_XY_WIDE },	// left
+	{ -1.f,  0.f,  0.f, -PSP_CLIP_XY_WIDE },	// right
+	{  0.f,  1.f,  0.f, -PSP_CLIP_XY_WIDE },	// bottom
+	{  0.f, -1.f,  0.f, -PSP_CLIP_XY_WIDE },	// top
 	{  0.f,  0.f, -1.f, -1.f }	// far
 };
 
@@ -2692,49 +2703,6 @@ static void gfx_tri_core(struct LoadedVertex *v1, struct LoadedVertex *v2, struc
  * drawn without clipping, without LOD or 2-pass fog) went through all that code interleaved with clipping, the subdivision for
  * Peach/Bowser's LOD and the caps/Boo state. Same calculation, only the place of the code changes. */
 
-/* The GE interpolates vertex colors linearly in screen space (no perspective correction, like the N64's RDP), but CPU clipping
- * and the fog split give the new vertices the color interpolated in clip space. A triangle that starts or stops being cut
- * (it crosses a screen or scissor edge, or the fog start/end distance, as the camera moves) then changed its whole shading at once:
- * a dark triangle turned bright next to its neighbors. The new vertices get the color that the uncut triangle has at that point
- * on screen instead (screen-space barycentric weights), so cutting changes nothing. Cuts by the near/far planes keep the clip-space
- * color, as on the N64 (only those are clipped there). */
-static __attribute__((noinline)) void gfx_clip_affine_colors(struct LoadedVertex **vs, size_t n, const struct LoadedVertex *a,
-                                                             const struct LoadedVertex *b, const struct LoadedVertex *c) {
-    if (!(a->_w > 0.0f && b->_w > 0.0f && c->_w > 0.0f)) {
-        return;
-    }
-    const float ia = 1.0f / a->_w, ib = 1.0f / b->_w, ic = 1.0f / c->_w;
-    const float ax = a->_x * ia, ay = a->_y * ia;
-    const float bx = b->_x * ib, by = b->_y * ib;
-    const float cx = c->_x * ic, cy = c->_y * ic;
-    const float den = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-    if (!(fabsf(den) > 1.0e-12f)) {
-        return;
-    }
-    const float rden = 1.0f / den;
-    for (size_t i = 0; i < n; i++) {
-        struct LoadedVertex *v = vs[i];
-        if (!(v->_w > 0.0f)) {
-            continue;
-        }
-        if ((v->_x == a->_x && v->_y == a->_y && v->_w == a->_w) || (v->_x == b->_x && v->_y == b->_y && v->_w == b->_w) ||
-            (v->_x == c->_x && v->_y == c->_y && v->_w == c->_w)) {
-            continue; /* an original vertex (copied by the clipper): its color is already exact */
-        }
-        const float iv = 1.0f / v->_w;
-        const float px = v->_x * iv - ax, py = v->_y * iv - ay;
-        float lb = (px * (cy - ay) - py * (cx - ax)) * rden;
-        float lc = ((bx - ax) * py - (by - ay) * px) * rden;
-        lb = lb < 0.0f ? 0.0f : (lb > 1.0f ? 1.0f : lb);
-        lc = lc < 0.0f ? 0.0f : (lc > 1.0f - lb ? 1.0f - lb : lc);
-        const float la = 1.0f - lb - lc;
-        v->color.r = (uint8_t)(la * a->color.r + lb * b->color.r + lc * c->color.r + 0.5f);
-        v->color.g = (uint8_t)(la * a->color.g + lb * b->color.g + lc * c->color.g + 0.5f);
-        v->color.b = (uint8_t)(la * a->color.b + lb * b->color.b + lc * c->color.b + 0.5f);
-        v->color.a = (uint8_t)(la * a->color.a + lb * b->color.a + lc * c->color.a + 0.5f);
-    }
-}
-
 /* CPU clipping: the clipped vertices go to these tables (static: a recursive call of gfx_tri_core only happens after
  * the parent call has finished using them, see the LOD subdivision). */
 #if defined(TARGET_PSP) && PSP_SCRATCH
@@ -2923,7 +2891,7 @@ static void gfx_fog_split_rec(struct LoadedVertex *a, struct LoadedVertex *b, st
             const float t = d0 / (d0 - d1);
             gfx_clip_interpolate_vert(o, p0, p1, t);
             if (p0->_w > 0.0f && p1->_w > 0.0f) {
-                /* color as the GE interpolates it on the uncut triangle (screen space, see gfx_clip_affine_colors) */
+                /* color as the GE interpolates it on the uncut triangle (screen space, as the clipper does in gfx_clip_vfpu.s) */
                 const float sw = t * p1->_w / wp;
                 o->color.r = (uint8_t)(p0->color.r + (p1->color.r - p0->color.r) * sw + 0.5f);
                 o->color.g = (uint8_t)(p0->color.g + (p1->color.g - p0->color.g) * sw + 0.5f);
@@ -3252,14 +3220,24 @@ static inline __attribute__((always_inline)) void gfx_tri_core_body(struct Loade
     B5H(7, need_sc);
     uint32_t clip_test = clip_flags & CLIP_TEST_FLAGS;
 #if PSP_GE_XY_CLIP
-    if (clip_test != 0 && (clip_test & (Z_POS | Z_NEG)) == 0) {
+    if (clip_test != 0) {
+        /* The sides are clipped at the guard band (NDCPlane), never at the screen edge, and only when a vertex is beyond it. So
+         * every triangle that shares an edge crossing a plane is cut by that same plane, at the same point (gfx_clip_vfpu.s). Before,
+         * a triangle cut by the near plane was also cut at the screen edge while its neighbour (inside the guard band) was not: the
+         * neighbour's edge went to its far vertex and this one's to a new point on the screen edge, the two lines differed by a
+         * fraction of a pixel, and 1-pixel holes (the background showing through) and color seams opened along the edge. */
         const float g = PSP_GE_XY_GUARD;
-        const float w1 = v1->_w, w2 = v2->_w, w3 = v3->_w;
-        if (w1 > 0.0f && w2 > 0.0f && w3 > 0.0f &&
-            fabsf(v1->_x) <= g * w1 && fabsf(v1->_y) <= g * w1 &&
-            fabsf(v2->_x) <= g * w2 && fabsf(v2->_y) <= g * w2 &&
-            fabsf(v3->_x) <= g * w3 && fabsf(v3->_y) <= g * w3) {
-            clip_test = 0;
+        const struct LoadedVertex *const gv[3] = { v1, v2, v3 };
+        uint32_t gm = 0;
+        for (int q = 0; q < 3; q++) {
+            const float gw = gv[q]->_w * g;
+            if (gv[q]->_x < -gw) gm |= X_POS;
+            if (gv[q]->_x > gw) gm |= X_NEG;
+            if (gv[q]->_y < -gw) gm |= Y_POS;
+            if (gv[q]->_y > gw) gm |= Y_NEG;
+        }
+        clip_test = (clip_test & (Z_POS | Z_NEG)) | gm;
+        if (clip_test == 0) {
             sPcClipSkip++;
         }
     }
@@ -3272,9 +3250,6 @@ static inline __attribute__((always_inline)) void gfx_tri_core_body(struct Loade
             return;
         }
         clipped_vertices = sTriClipPtrs;
-        if ((clip_test & (Z_POS | Z_NEG)) == 0) {
-            gfx_clip_affine_colors(sTriClipPtrs, clipped_vertices_num, v1, v2, v3);
-        }
     }
 
     if (PSP_GPU_PROF && gPspGpuProf && !sub) {

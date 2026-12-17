@@ -93,8 +93,13 @@ gfx_clip_to_hyperplane_vfpu:
 	sv.s    S121, LOADED_VERTEX_V($a0)
 	mfv     $t0, S703
 	mtc1    $t0, $f0
+	mfv     $t0, S213
+	mtc1    $t0, $f6
+	mfv     $t0, S313
+	mtc1    $t0, $f8
+	mfv     $t0, S113
 	b       .Linterpolate_color
-	nop
+	mtc1    $t0, $f10
 
 .La_is_inside_after_intersection:
 	addiu   $v0, $v0, 1
@@ -145,6 +150,12 @@ gfx_clip_to_hyperplane_vfpu:
 	sv.s    S121, LOADED_VERTEX_V($a0)
 	mfv     $t0, S703
 	mtc1    $t0, $f0
+	mfv     $t0, S313
+	mtc1    $t0, $f6
+	mfv     $t0, S213
+	mtc1    $t0, $f8
+	mfv     $t0, S113
+	mtc1    $t0, $f10
 	/* the color too, from a to b (swapped back below) */
 	or      $t8, $t4, $zero
 	or      $t4, $t3, $zero
@@ -161,6 +172,27 @@ gfx_clip_to_hyperplane_vfpu:
 	nop
 
 .Linterpolate_color:
+	/* The GE interpolates colors linearly on SCREEN (no perspective, like the N64's RDP), so the new point gets the color that
+	 * the edge has there on screen: s = t * w_inside / w_new from the outside end (f8 = w outside, f6 = w inside, f10 = w new),
+	 * not t (the clip-space fraction). It depends only on the edge, so two triangles that share it get the same color at the cut
+	 * (no seam), and a triangle that starts or stops being cut keeps its shading. With a vertex behind the camera (w <= 0) there
+	 * is no screen position to go by: t, as the N64 does. */
+	mtc1    $zero, $f12
+	c.le.s  $f8, $f12
+	nop
+	bc1t    .Lcolor_factor_ok
+	nop
+	c.le.s  $f6, $f12
+	nop
+	bc1t    .Lcolor_factor_ok
+	nop
+	c.le.s  $f10, $f12
+	nop
+	bc1t    .Lcolor_factor_ok
+	nop
+	div.s   $f14, $f6, $f10
+	mul.s   $f0, $f0, $f14
+.Lcolor_factor_ok:
 	or      $t5, $zero, $zero
 
 	andi    $t6, $t4, 0x00FF

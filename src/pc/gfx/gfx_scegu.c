@@ -465,6 +465,8 @@ extern int gPspOptTv;            /* psp_options.c: TV Output elegido (0 Off / 1 
 extern int gPspOptTvArea;        /* psp_options.c: percentage of the TV frame WIDTH that the image takes (60 to 100) */
 extern int gPspOptTvAreaY;       /* psp_options.c: percentage of the TV frame HEIGHT that the image takes (60 to 100) */
 extern int gPspOptTvShiftY;      /* psp_options.c: lines (of 480) that the image goes down inside the TV frame (negative = up) */
+extern int gPspOptScreen43;      /* psp_options.c: Screen Aspect on the console's own screen, 0 = 16:9 (whole screen), 1 = 4:3 (the N64's view, black bars) */
+extern int gPspGameX;            /* below: where the game's picture starts in the buffer (0, or the left bar with Screen Aspect 4:3) */
 extern int gPspOptTvAspect;      /* psp_options.c: 0 = 4:3 (16:9 image with bars), 1 = 16:9 (the image fills the whole frame) */
 static unsigned int sTvProbT0;   /* time (us) when the 480p test started; 0 = no test in progress */
 static int sTvProbBack = PSP_TV_OFF; /* mode it goes back to if not confirmed */
@@ -897,13 +899,15 @@ static void gfx_scegu_set_zmode_decal(bool zmode_decal) {
     }
 }
 
+/* gPspGameX (Screen Aspect 4:3) moves the picture to the middle of the screen; it is 0 otherwise, and then these are the calls as they were.
+ * (This libgu's sceGuScissor takes a width and a height, so only the first argument gets the offset: the right edge moves with it.) */
 static void gfx_scegu_set_viewport(int x, int y, int width, int height) {
-    sceGuViewport(2048 - (SCR_WIDTH / 2) + x + (width / 2), 2048 + (SCR_HEIGHT / 2) - y - (height / 2), width, height);
-    sceGuScissor(x, SCR_HEIGHT - y - height, x + width, SCR_HEIGHT - y);
+    sceGuViewport(2048 - (SCR_WIDTH / 2) + gPspGameX + x + (width / 2), 2048 + (SCR_HEIGHT / 2) - y - (height / 2), width, height);
+    sceGuScissor(gPspGameX + x, SCR_HEIGHT - y - height, x + width, SCR_HEIGHT - y);
 }
 
 static void gfx_scegu_set_scissor(int x, int y, int width, int height) {
-    sceGuScissor(x, SCR_HEIGHT - y - height, x + width, SCR_HEIGHT - y);
+    sceGuScissor(gPspGameX + x, SCR_HEIGHT - y - height, x + width, SCR_HEIGHT - y);
 }
 
 static void gfx_scegu_set_use_alpha(bool use_alpha) {
@@ -1378,6 +1382,10 @@ void gfx_scegu_draw_triangles_2d(float buf_vbo[], UNUSED size_t buf_vbo_len, UNU
     gfx_scegu_reserve_list_memory(sizeof(VertexColor) * 2);
     void *quad_buf = sceGuGetMemory(sizeof(VertexColor) * 2);
     memcpy(quad_buf, buf_vbo, sizeof(VertexColor) * 2);
+    if (gPspGameX) { /* (2D is drawn in buffer pixels, not through the viewport: moved like it) */
+        ((VertexColor *) quad_buf)[0].x += gPspGameX;
+        ((VertexColor *) quad_buf)[1].x += gPspGameX;
+    }
     if (PSP_GPUP()) {
         sGpupBucket = 9; sGpupTris = 1; sGpupPx = 0;
         gpup_begin();
@@ -1397,6 +1405,11 @@ void gfx_scegu_draw_quad_2d(float buf_vbo[]) {
     gfx_scegu_reserve_list_memory(sizeof(VertexColor) * 4);
     void *quad_buf = sceGuGetMemory(sizeof(VertexColor) * 4);
     memcpy(quad_buf, buf_vbo, sizeof(VertexColor) * 4);
+    if (gPspGameX) {
+        for (int i = 0; i < 4; i++) {
+            ((VertexColor *) quad_buf)[i].x += gPspGameX;
+        }
+    }
     if (PSP_GPUP()) {
         sGpupBucket = 9; sGpupTris = 2; sGpupPx = 0;
         gpup_begin();
@@ -1415,14 +1428,24 @@ static void gfx_scegu_present_init(void);
 #endif
 
 /* Width (in pixels of the 480x272 buffer) of the image the game draws. On the console screen and with the TV in 16:9 it is the full width (480, widescreen view);
- * with the TV in 4:3 the game is drawn with the original 4:3 view: 362x272, stuck to the left of the buffer, and the TV pass stretches it to the TV's 4:3 frame. */
+ * with the TV in 4:3 the game is drawn with the original 4:3 view: 362x272, stuck to the left of the buffer, and the TV pass stretches it to the TV's 4:3 frame.
+ * With "Screen Aspect: 4:3" (Graphics page) and no TV, the same 362x272 view is drawn in the middle of the console screen (gPspGameX = 59), with the black
+ * bars that the frame's clear leaves at the sides: the projection and the HUD follow gfx_current_dimensions, as with the TV in 4:3. With the TV on, TV Aspect decides. */
 int gPspGameW = SCR_WIDTH;
+int gPspGameX = 0;
 #define GAME_W_43 362
 static void gfx_scegu_update_game_dims(void) {
-    gPspGameW = (sTvOn && !gPspOptTvAspect) ? GAME_W_43 : SCR_WIDTH;
+    const int scr43 = !sTvOn && gPspOptScreen43;
+    gPspGameW = ((sTvOn && !gPspOptTvAspect) || scr43) ? GAME_W_43 : SCR_WIDTH;
+    gPspGameX = scr43 ? (SCR_WIDTH - GAME_W_43) / 2 : 0;
     gfx_current_dimensions.width = (uint32_t) gPspGameW; /* gfx_pc.c and the game (GFX_DIMENSIONS_*) read this every frame */
     gfx_current_dimensions.height = SCR_HEIGHT;
     gfx_current_dimensions.aspect_ratio = (float) gPspGameW / (float) SCR_HEIGHT;
+}
+
+/* gfx_psp.c asks for the size at the start of every frame: a change of Screen Aspect in the menu applies on the next frame. */
+void gfx_scegu_game_dims_refresh(void) {
+    gfx_scegu_update_game_dims();
 }
 
 /* With the TV the HOME button does nothing: the firmware's exit dialog comes out garbled and leaving the game with the TV on fails.
@@ -2611,7 +2634,7 @@ int gfx_psp_sample_screen(uint16_t *out, int w, int h, int x0, int y0, int sampl
     const unsigned int shown = sShown;
     const uint16_t *fb;
     const float scale = (float) SCR_HEIGHT / 240.0f;           /* N64 pixel -> PSP pixel */
-    const float left = ((float) gPspGameW - 320.0f * scale) * 0.5f; /* the 4:3 part is centered */
+    const float left = (float) gPspGameX + ((float) gPspGameW - 320.0f * scale) * 0.5f; /* the 4:3 part is centered */
     int ix, iy, sx, sy;
 
     if (shown == 0) {

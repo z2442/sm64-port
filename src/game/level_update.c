@@ -1558,6 +1558,22 @@ s32 lvl_set_current_level(UNUSED s16 arg0, s32 levelNum) {
         return 0;
     }
 
+#ifdef TARGET_PSP
+    /* Skip Act Select (Gameplay page; SM64 Plus's Skip Mission Select idea, written for this port): the course starts at the first of its six
+     * stars not collected yet, the one the act select would have picked; with all six it shows as usual. Returning 0 is the game's own way of
+     * going in with no act select (as after a warp checkpoint). Not in a room (psp_opt_gp gives 0 there): there the host's pick decides. */
+    if (psp_opt_gp(PSP_GP_SKIPACT)) {
+        s32 act;
+        for (act = 1; act <= 6; act++) {
+            if (!(gCurrCourseStarFlags & (1 << (act - 1)))) {
+                gCurrActNum = act;
+                gDialogCourseActNum = act;
+                return 0;
+            }
+        }
+    }
+#endif
+
     return 1;
 }
 

@@ -78,7 +78,7 @@ typedef struct {
 
 /* The payload of ADV. NP_PROTO changes whenever the packets change in a way the other side would misread: rooms of another protocol (or another region of
  * the game) are listed but cannot be joined. */
-#define NP_PROTO 2 /* 2: WELCOME carries the host settings */
+#define NP_PROTO 3 /* 2: WELCOME carries the host settings; 3: the Character Movesets rule (a console without it can't join, so both play by the same rules) */
 typedef struct {
     uint8_t proto, region, players, maxPlayers, character, pad[3];
     char name[PSP_NP_NAME_BYTES];
